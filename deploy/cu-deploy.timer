@@ -1,7 +1,7 @@
 [Timer]
-OnBootSec=45s
-OnUnitInactiveSec=5min
-AccuracySec=10s
+OnBootSec=15s
+OnUnitInactiveSec=3s
+AccuracySec=250ms
 
 [Install]
 WantedBy=timers.target

@@ -1,5 +1,0 @@
-[Path]
-PathExists=/srv/cu-hack/pending
-
-[Install]
-WantedBy=multi-user.target

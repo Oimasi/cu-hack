@@ -1,16 +1,30 @@
 #!/bin/bash
 set -euo pipefail
 cd /srv/cu-hack
-# One systemd job at a time. Any push after this point queues one more fetch.
-rm -f pending
-git -C source fetch -q origin main
+# Only one systemd job runs; fetch the latest main instead of replaying every push.
+recent() { [[ -f $1 && $(stat -c %Y "$1") -gt $((EPOCHSECONDS - $2)) ]]; }
+if ! recent current/web/version.txt 1800 && recent checked 20; then
+    exit 0
+fi
+touch checked
+timeout 30 git -C source fetch -q --no-tags origin main
 sha=$(git -C source rev-parse FETCH_HEAD)
 old=$(readlink -f current || true)
 live=$(cat current/web/version.txt 2>/dev/null || true)
 if [[ $sha == "$live" ]]; then exit 0; fi
+# Back off on a broken build, but always allow a new SHA immediately.
+if recent attempted 120 && [[ $(cat attempted) == "$sha" ]]; then exit 0; fi
+echo "$sha" > attempted
 echo "Building $sha"
 mkdir -p releases apis
 next=$(mktemp -d "$PWD/releases/${sha:0:8}.XXXXXX")
+cleanup() {
+    if [[ $(readlink current || true) != "$next" ]]; then
+        rm -rf -- "$next"
+        if [[ -n ${new_api:-} ]]; then rm -rf -- "$new_api"; fi
+    fi
+}
+trap cleanup EXIT
 chmod 755 "$next"
 
 changed() {
@@ -23,6 +37,7 @@ switch() {
 
 if changed backend; then
     api=$(mktemp -d "$PWD/apis/${sha:0:8}.XXXXXX")
+    new_api=$api
     chmod 755 "$api"
     git -C source archive "$sha:backend" | tar -x -C "$api"
     (
@@ -46,7 +61,7 @@ if changed frontend; then
             npm ci --prefer-offline --no-audit --no-fund
             echo "$deps" > node_modules/.cu-deps
         fi
-        npm run build
+        npm run build:fast
         test -s dist/index.html
         mv dist "$next/web"
     )
@@ -72,6 +87,7 @@ if changed backend; then
     fi
 fi
 echo "Live $sha in ${SECONDS}s"
+rm -f attempted
 for dir in "$PWD"/releases/* "$PWD"/apis/*; do
     if [[ $dir != "$next" && $dir != "$old" && $dir != "$api" && $dir != "$(readlink -f previous/backend || true)" ]]; then
         rm -rf -- "$dir"
