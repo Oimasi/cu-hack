@@ -1,0 +1,79 @@
+#!/bin/bash
+set -euo pipefail
+cd /srv/cu-hack
+# One systemd job at a time. Any push after this point queues one more fetch.
+rm -f pending
+git -C source fetch -q origin main
+sha=$(git -C source rev-parse FETCH_HEAD)
+old=$(readlink -f current || true)
+live=$(cat current/web/version.txt 2>/dev/null || true)
+if [[ $sha == "$live" ]]; then exit 0; fi
+echo "Building $sha"
+mkdir -p releases apis
+next=$(mktemp -d "$PWD/releases/${sha:0:8}.XXXXXX")
+chmod 755 "$next"
+
+changed() {
+    [[ -z $live ]] || ! git -C source diff --quiet "$live" "$sha" -- "$1"
+}
+switch() {
+    ln -sfn "$1" "$2.new"
+    mv -Tf "$2.new" "$2"
+}
+
+if changed backend; then
+    api=$(mktemp -d "$PWD/apis/${sha:0:8}.XXXXXX")
+    chmod 755 "$api"
+    git -C source archive "$sha:backend" | tar -x -C "$api"
+    (
+        cd "$api"
+        uv sync --locked --python /usr/bin/python3
+        .venv/bin/python -m pytest -q
+        echo "RELEASE=$sha" > .release
+    )
+else
+    api=$(readlink -e current/backend)
+fi
+ln -s "$api" "$next/backend"
+
+if changed frontend; then
+    # This checkout is used only for builds. Keep node_modules warm between pushes.
+    git -C source checkout -q -f --detach "$sha"
+    (
+        cd source/frontend
+        deps=$(sha256sum package.json package-lock.json)
+        if [[ $(cat node_modules/.cu-deps 2>/dev/null || true) != "$deps" ]]; then
+            npm ci --prefer-offline --no-audit --no-fund
+            echo "$deps" > node_modules/.cu-deps
+        fi
+        npm run build
+        test -s dist/index.html
+        mv dist "$next/web"
+    )
+else
+    cp -al current/web "$next/web"
+fi
+rm -f "$next/web/version.txt"
+echo "$sha" > "$next/web/version.txt"
+
+if [[ -n $live ]]; then switch "$old" previous; fi
+switch "$next" current
+if changed backend; then
+    if ! sudo -n /usr/bin/systemctl restart cu-api.service ||
+       ! curl --retry 2 --retry-all-errors --max-time 5 -fsS http://127.0.0.1:18260/api/health | grep -Fq "$sha"; then
+        echo "Health check failed: $sha" >&2
+        if [[ -n $live ]]; then
+            switch "$old" current
+            sudo -n /usr/bin/systemctl restart cu-api.service
+        else
+            rm current
+        fi
+        exit 1
+    fi
+fi
+echo "Live $sha in ${SECONDS}s"
+for dir in "$PWD"/releases/* "$PWD"/apis/*; do
+    if [[ $dir != "$next" && $dir != "$old" && $dir != "$api" && $dir != "$(readlink -f previous/backend || true)" ]]; then
+        rm -rf -- "$dir"
+    fi
+done

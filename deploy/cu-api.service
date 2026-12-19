@@ -1,0 +1,18 @@
+[Unit]
+Description=CU Hack API
+Requires=cu-api.socket
+After=cu-api.socket
+
+[Service]
+User=cuapi
+WorkingDirectory=/srv/cu-hack/current/backend
+EnvironmentFile=/srv/cu-hack/current/backend/.release
+EnvironmentFile=-/etc/cu-hack/api.env
+ExecStart=/srv/cu-hack/current/backend/.venv/bin/python -m uvicorn main:app --fd 3 --timeout-graceful-shutdown 5
+Restart=on-failure
+RestartSec=1
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+StateDirectory=cu-api

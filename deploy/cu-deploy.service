@@ -1,0 +1,15 @@
+[Unit]
+Description=Test and release CU Hack main
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=cuhack
+WorkingDirectory=/srv/cu-hack
+ExecStart=/bin/bash /etc/cu-hack/deploy.sh
+TimeoutStartSec=180
+CPUQuota=120%
+MemoryMax=1150M
+Nice=10
+PrivateTmp=yes
+Environment="GIT_SSH_COMMAND=ssh -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=yes -o ControlMaster=auto -o ControlPath=/srv/cu-hack/.ssh/git-socket -o ControlPersist=90"
