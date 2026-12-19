@@ -7,7 +7,8 @@ if ! recent current/web/version.txt 1800 && recent checked 20; then
     exit 0
 fi
 touch checked
-timeout 30 git -C source fetch -q --no-tags origin main
+fetch() { timeout --kill-after=2 "$1" git -C source fetch -q --no-tags origin main; }
+fetch 7 || fetch 30
 sha=$(git -C source rev-parse FETCH_HEAD)
 old=$(readlink -f current || true)
 live=$(cat current/web/version.txt 2>/dev/null || true)
@@ -16,7 +17,7 @@ if [[ $sha == "$live" ]]; then exit 0; fi
 if recent attempted 120 && [[ $(cat attempted) == "$sha" ]]; then exit 0; fi
 echo "$sha" > attempted
 echo "Building $sha"
-mkdir -p releases apis
+mkdir -p releases apis envs
 next=$(mktemp -d "$PWD/releases/${sha:0:8}.XXXXXX")
 cleanup() {
     if [[ $(readlink current || true) != "$next" ]]; then
@@ -42,7 +43,14 @@ if changed backend; then
     git -C source archive "$sha:backend" | tar -x -C "$api"
     (
         cd "$api"
-        uv sync --locked --python /usr/bin/python3
+        # Reuse imports and compiled bytecode without modifying the live environment.
+        key=$(sha256sum pyproject.toml uv.lock | sha256sum | cut -d' ' -f1)
+        export UV_PROJECT_ENVIRONMENT="/srv/cu-hack/envs/$key"
+        if [[ ! -f $UV_PROJECT_ENVIRONMENT/.ready ]]; then
+            uv sync --locked --python /usr/bin/python3
+            touch "$UV_PROJECT_ENVIRONMENT/.ready"
+        fi
+        ln -s "$UV_PROJECT_ENVIRONMENT" .venv
         .venv/bin/python -m pytest -q
         echo "RELEASE=$sha" > .release
     )
@@ -88,8 +96,9 @@ if changed backend; then
 fi
 echo "Live $sha in ${SECONDS}s"
 rm -f attempted
-for dir in "$PWD"/releases/* "$PWD"/apis/*; do
-    if [[ $dir != "$next" && $dir != "$old" && $dir != "$api" && $dir != "$(readlink -f previous/backend || true)" ]]; then
-        rm -rf -- "$dir"
-    fi
+for dir in releases/* apis/* envs/*; do
+    [[ $dir -ef current || $dir -ef previous ]] && continue
+    [[ $dir -ef current/backend || $dir -ef previous/backend ]] && continue
+    [[ $dir -ef current/backend/.venv || $dir -ef previous/backend/.venv ]] && continue
+    rm -rf -- "$dir"
 done
