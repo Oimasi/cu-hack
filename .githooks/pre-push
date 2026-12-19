@@ -1,0 +1,15 @@
+#!/bin/sh
+while read -r local_ref new remote_ref old; do
+    [ "$remote_ref" = refs/heads/main ] || continue
+    if [ "$local_ref" = '(delete)' ]; then
+        echo 'cu-hack: deleting main is blocked.' >&2
+        exit 1
+    fi
+    case "$old" in
+        *[!0]*) git merge-base --is-ancestor "$old" "$new" || {
+            echo 'cu-hack: main must fast-forward. Fetch and integrate the remote changes.' >&2
+            exit 1
+        } ;;
+    esac
+done
+exit 0
