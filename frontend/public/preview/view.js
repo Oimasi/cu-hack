@@ -3,13 +3,13 @@ css.rel='stylesheet'
 css.href=new URL('./view.css',import.meta.url).href
 document.head.append(css)
 
-export function setupView(getData){
+export function setupView(getData,actions){
  const open=document.createElement('button')
  open.id='view3d'
  open.className='primary'
  open.setAttribute('aria-haspopup','dialog')
  open.innerHTML=`<svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M12 2 22 7v10l-10 5-10-5V7zM2 7l10 5 10-5M12 12v10"/></svg>3D`
- document.querySelector('#edit').after(open)
+ document.querySelector('section').append(open)
  const dialog=document.createElement('dialog')
  dialog.id='apartment3d'
  dialog.setAttribute('aria-label','Квартира в 3D')
@@ -23,7 +23,29 @@ export function setupView(getData){
  const options=dialog.querySelectorAll('.view-options button')
  const reduced=matchMedia('(prefers-reduced-motion: reduce)')
  let variant='base',cleanup,revision=0,closing=false
+ let pending,selected
+ function dispose(){
+  pending?.abort();pending=null
+  cleanup?.();cleanup=null;stage.replaceChildren()
+ }
+ async function move(id,x,y){
+  const it=getData().result[variant].items.find(item=>item.id===id)
+  if(!it)return
+  if(pending){cleanup?.setPosition?.(id,it.x,it.y);return}
+  const request=pending=new AbortController()
+  status.textContent='Проверяем положение…'
+  const issue=await actions.onMove(variant,id,x,y,request.signal)
+  if(request.signal.aborted)return
+  pending=null
+  cleanup?.setPosition?.(id,it.x,it.y)
+  status.textContent=issue?`Вернули предмет на место. ${issue}`:''
+ }
  const available=(data,v)=>Array.isArray(data?.result[v]?.items)&&!data.result[v].reason
+ function report(v){
+  if(!dialog.open||v!==variant||pending)return
+  const data=getData()
+  status.textContent=data?.fail?.[v]||data?.reports[v]?.violations[0]?.message||''
+ }
 
  function refresh(){
   const data=getData()
@@ -53,15 +75,14 @@ export function setupView(getData){
   await transition(true)
   dialog.close()
   dialog.getAnimations().forEach(animation=>animation.cancel())
-  cleanup?.()
-  cleanup=null
-  stage.replaceChildren()
+  dispose()
+  actions.onBack(variant)
   closing=false
  }
- async function show(v){
+ async function show(v,id=null){
   const data=getData()
   if(closing||!available(data,v))return
-  variant=v
+  dispose();variant=v;selected=id
   const current=++revision
   for(const button of options)button.setAttribute('aria-pressed',button.value===v)
   if(!dialog.open){
@@ -70,12 +91,17 @@ export function setupView(getData){
    transition(false)
   }
   status.textContent='Открываем 3D…'
+  actions.onSelect(v,id)
   try{
    const {mount3D}=await import('./three/index.js')
    if(current!==revision)return
-   cleanup?.()
-   cleanup=mount3D(stage,data.a,data.result[v])
-   status.textContent=''
+   cleanup=mount3D(stage,data.a,data.result[v],{
+    appearances:data.appearances??=Object.create(null),wallColor:data.wallColor,
+    onSelect(id){if(current===revision){selected=id;actions.onSelect(v,id)}},
+    onMove:move
+   })
+   if(selected!=null)cleanup.select?.(selected)
+   report(v)
   }catch(error){
    if(current!==revision)return
    console.error(error)
@@ -83,12 +109,19 @@ export function setupView(getData){
    status.textContent='Не удалось открыть 3D. Выберите вариант ещё раз или вернитесь к плану 2D.'
   }
  }
- open.onclick=()=>show(available(getData(),variant)?variant:options[0].disabled?'remodel':'base')
+ open.onclick=()=>{
+  const v=actions.variant()||variant
+  show(available(getData(),v)?v:options[0].disabled?'remodel':'base',document.querySelector('.item.chosen')?.dataset.id)
+ }
  for(const button of options)button.onclick=()=>{
   if(button.value!==variant||status.textContent)show(button.value)
  }
  dialog.querySelector('.view-back').onclick=close
  dialog.oncancel=e=>{e.preventDefault();close()}
  refresh()
- return refresh
+ return {refresh,report,container:()=>dialog.open?dialog:document.body,
+  select(id){selected=id;cleanup?.select?.(id)},
+  reload(){if(dialog.open)show(variant,selected)},
+  setColor:(id,hex)=>cleanup?.setColor?.(id,hex),
+  setWallColor:hex=>cleanup?.setWallColor?.(hex)}
 }
