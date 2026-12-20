@@ -11,7 +11,7 @@ const line=(d,c=ink,w=2,extra='')=>`<path d="${d}" stroke="${c}" stroke-width="$
 const repeat=(n,f)=>Array.from({length:n},(_,i)=>f(i)).join('')
 function item(a,{id,x,y,angle},index,bad,chosen,after,finish){
  const {size:[w,h],name}=a.furniture.find(f=>f.id===id)
- const kind=meetingKind(name)||[[/банкетк/i,'booth'],[/барный стул/i,'barSeat'],[/барная стойка|стойка (выдачи|хостес)/i,'counter'],[/односпал/i,'S'],[/кроват/i,'B'],[/кресл/i,'A'],[/стул|стуль/i,'officeChair'],[/диван/i,'C'],[/обед|кухонный стол/i,'T'],[/стол/i,'D'],[/пианино|фортепиано/i,'P'],[/стеллаж|полк/i,'R'],[/комод|тумб/i,'K']].find(([re])=>re.test(name))?.[1]
+ const kind=meetingKind(name)||[[/банкетк/i,'booth'],[/барный стул/i,'barSeat'],[/барная стойка|стойка (выдачи|хостес)/i,'counter'],[/односпал/i,'S'],[/кроват/i,'B'],[/кресл/i,'A'],[/стул|стуль/i,'officeChair'],[/диван/i,'C'],[/обед|кухонный стол/i,'T'],[/стол|парт[аы]/i,'D'],[/пианино|фортепиано/i,'P'],[/стеллаж|полк/i,'R'],[/комод|тумб/i,'K']].find(([re])=>re.test(name))?.[1]
  const [bw,bh]=({S:[90,200],B:[160,200],A:[80,80],C:[200,90],T:[140,80],D:[Math.max(120,w),60],P:[150,70],R:[90,40],K:[100,50]})[kind]||[Math.max(30,w),Math.max(30,h)]
  function draw(w,h){
  const tint=finish?.hex,wood=tint||'#d8b792'

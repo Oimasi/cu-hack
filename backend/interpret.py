@@ -13,6 +13,7 @@ from uuid import uuid4
 from fastapi import HTTPException
 from pydantic import Field, model_validator
 
+from drawing_rooms import DRAWING_PROMPT, build
 from models import Apartment, Generated, Model
 from photo import PHOTO_PROMPT
 from photo_access import seat_access
@@ -82,6 +83,7 @@ class Interpretation(Generated):
 
 class Extraction(Model):
     apartment: Apartment
+    room_boxes: dict[str, list[int]] | None = None
     placements: list = Field(default_factory=list, max_length=14)
     warnings: list[Annotated[str, Field(min_length=1, max_length=240)]] = Field(max_length=32)
 
@@ -145,6 +147,7 @@ ANSWERS = '''\nВ приложенном JSON ответы answer приорит
 
 STRICT = '''\nНе подбирай мебель и размеры самовольно. Если данных недостаточно, верни {"error":"missing_data"}.'''
 PHOTO_DRAFT = '''\nДля фото помещения или плана построй приблизительный черновик по визуальным пропорциям.
+Оцени пропущенные размеры по типовым габаритам видимых предметов. Укажи примерный масштаб и оценки в warnings.
 «Стоит у окна» — факт для placements, не пожелание. «Хочу перенести к окну» — пожелание near_window,
 не меняй из-за него исходные placements. В wishes только явно запрошенные условия, иначе [].
 Для фото помещения не подбирай типовую мебель даже при отсутствии списка. Неизвестные окна и стены — [].
@@ -168,22 +171,61 @@ def extract(source: Description) -> Apartment:
     return extract_with_warnings(source).apartment
 
 
+def _drawing(obj):
+    # Validate the shell independently: a broken furniture row must not erase the walls.
+    rows = obj.get('furniture') or []
+    if not isinstance(rows, list):
+        rows = [rows]
+    windows = obj.get('windows') or []
+    if not isinstance(windows, list):
+        windows = [windows]
+    valid = [w for w in windows if isinstance(w, list) and len(w) == 3]
+    notes = [] if len(valid) == len(windows) else ['Пропущены окна с неполным описанием.']
+    warnings = obj.get('warnings') or []
+    shell = dict(obj, furniture=[], windows=valid, warnings=warnings if isinstance(warnings, list) else [warnings])
+    if not shell.get('entry'):
+        shell['entry'] = ['bottom', 50]
+        notes.append('Вход условно принят снизу по центру.')
+    items = [[*r, 0] if isinstance(r, list) and len(r) == 6 else r for r in rows[:14]]
+    try:
+        result = build(dict(shell, furniture=items))
+    except ValueError:
+        result = build(shell)
+        for i, row in enumerate(items, 1):
+            try:
+                result = build(dict(shell, furniture=[*shell['furniture'], row]))
+            except ValueError:
+                name = row[1] if isinstance(row, list) and len(row) > 1 and isinstance(row[1], str) else f'№{i}'
+                notes.append(f'Предмет «{name[:80]}» пропущен: проверьте комнату и размеры.')
+            else:
+                shell['furniture'].append(row)
+    if len(rows) > 14:
+        notes.append('Учтены только первые 14 предметов.')
+    warnings = notes + result.pop('warnings')
+    placements = result.pop('placements')
+    boxes = result.pop('room_boxes')
+    return Extraction(apartment=Apartment(id=uuid4().hex, **result), placements=placements,
+                      room_boxes=boxes, warnings=warnings[:32])
+
+
 def extract_with_warnings(source: Description) -> Extraction:
     allowed = _delegated(source)
-    prompt = PROMPT + (PHOTO_PROMPT + SCENE_PROMPT + PHOTO_DRAFT if source.image else '')
+    prompt = PROMPT + (PHOTO_PROMPT + SCENE_PROMPT + PHOTO_DRAFT + DRAWING_PROMPT if source.image else '')
     if source.answers:
         prompt += ANSWERS
         if not source.image and not allowed:
             prompt += STRICT
-    if allowed:
+    if allowed or source.image:
         prompt += ESTIMATES
     tokens = 3000 if source.image else 2200
     started = monotonic()
-    obj = _request(source, prompt, timeout=25, tokens=tokens)
+    obj = _request(source, prompt, timeout=43 if source.image else 25, tokens=tokens)
     retried = obj.get('error') == 'missing_data' and (bool(source.image) or allowed)
     if retried:
-        # Из 45 секунд клиента оставляем 10 на расстановку и передачу результата.
-        remaining = max(1, int(35 - (monotonic() - started)))
+        # Leave time for fitting and delivery within the 55 s image budget.
+        remaining = int((47 if source.image else 35) - (monotonic() - started))
+        if remaining < 1:
+            raise failure(504, 'timeout', 'Распознавание заняло слишком много времени.')
         obj = _request(source, prompt + RETRY, timeout=min(15, remaining), tokens=tokens)
         if obj.get('error') == 'missing_data':
             raise failure(422, 'missing_data', 'Не удалось определить контур даже приблизительно. '
@@ -193,6 +235,8 @@ def extract_with_warnings(source: Description) -> Extraction:
     if obj.get('error') == 'missing_data':
         raise failure(422, 'missing_data', 'Укажите недостающие размеры и проёмы или разрешите выбрать их автоматически.')
     try:
+        if source.image and 'drawing' in obj:
+            return _drawing(obj)
         warnings = obj.pop('warnings', [])
         placements = obj.pop('placements', []) if source.image else []
         view = obj.pop('view', None) if source.image else None
@@ -268,6 +312,19 @@ def _request(source: Description, prompt: str, *, timeout: int, tokens: int) -> 
     if source.answers:
         answers = [a.model_dump() for a in source.answers]
         parts.append({'type': 'text', 'text': json.dumps({'answers': answers}, ensure_ascii=False)})
+
+    def send(url, payload, api_key, budget):
+        request = Request(url, data=json.dumps(payload).encode(),
+                          headers={'Content-Type': 'application/json'})
+        request.add_unredirected_header('Authorization', f'Bearer {api_key}')
+        return urlopen(request, timeout=budget)
+
+    def dslab(model, api_key, budget):
+        payload = {'model': model,
+                   'messages': [{'role': 'system', 'content': prompt}, {'role': 'user', 'content': parts}],
+                   'max_tokens': tokens, 'reasoning_effort': 'low'}
+        return send('https://api.dslab.tech/v1/chat/completions', payload, api_key, budget)
+
     if openai:
         url = 'http://127.0.0.1:18317/v1/responses' if provider == 'cliproxy' else 'https://api.openai.com/v1/responses'
         content = [{'type': 'input_text', 'text': part['text']} if part['type'] == 'text' else
@@ -276,17 +333,31 @@ def _request(source: Description, prompt: str, *, timeout: int, tokens: int) -> 
         payload = {'model': 'gpt-6.3-astra', 'instructions': prompt, 'store': False,
                    'input': [{'role': 'user', 'content': content}], 'max_output_tokens': tokens,
                    'reasoning': {'effort': 'low'}, 'text': {'format': {'type': 'json_object'}}}
-    else:
-        url = 'https://api.dslab.tech/v1/chat/completions'
-        payload = {'model': os.getenv('DSLAB_MODEL') or ('gpt-6-luna' if source.image else 'gpt-6.2-sol'),
-                   'messages': [{'role': 'system', 'content': prompt}, {'role': 'user', 'content': parts}],
-                   'max_tokens': tokens, 'reasoning_effort': 'low'}
-    request = Request(url, data=json.dumps(payload).encode(),
-                      headers={'Content-Type': 'application/json'})
-    request.add_unredirected_header('Authorization', f'Bearer {key}')
     try:
-        with urlopen(request, timeout=timeout) as response:
-            answer = json.loads(response.read(256 * 1024))
+        if not openai:
+            model = os.getenv('DSLAB_MODEL') or ('gpt-6-luna' if source.image else 'gpt-6.2-sol')
+            response = dslab(model, key, timeout)
+        else:
+            try:
+                response = send(url, payload, key, timeout)
+            except OSError as exc:
+                if provider != 'cliproxy' or os.getenv('METRAZH_EMERGENCY_DSLAB') != '1':
+                    raise
+                if isinstance(exc, HTTPError):
+                    if exc.code not in (401, 403, 429) and not 500 <= exc.code < 600:
+                        raise
+                elif not isinstance(exc.reason if isinstance(exc, URLError) else exc, ConnectionRefusedError):
+                    raise
+                backup_key = os.getenv('DSLAB_API_KEY', '').strip()
+                remaining = timeout - (monotonic() - now)
+                if not backup_key or remaining < 5:
+                    raise
+                import logging
+                logging.getLogger(__name__).warning('CLIProxy unavailable; emergency DSLab request')
+                openai = False
+                response = dslab('gpt-6.3-astra', backup_key, remaining)
+        with response as stream:
+            answer = json.loads(stream.read(256 * 1024))
         if openai:
             if answer['status'] != 'completed' or answer.get('error') or not isinstance(answer['output'], list):
                 raise ValueError
@@ -294,15 +365,21 @@ def _request(source: Description, prompt: str, *, timeout: int, tokens: int) -> 
             part, = message['content']
             if message.get('status', 'completed') != 'completed' or part['type'] != 'output_text':
                 raise ValueError
-            obj = json.loads(part['text'])
+            content = part['text']
         else:
-            obj = json.loads(answer['choices'][0]['message']['content'])
+            content = answer['choices'][0]['message']['content']
+        if source.image and isinstance(content, str):
+            content = re.sub(r'^```(?:json)?\s*|\s*```$', '', content.strip(), flags=re.I)
+        obj = json.loads(content)
         if not isinstance(obj, dict):
             raise ValueError
         if obj.get('error') == 'too_large':
             raise failure(422, 'too_large', 'Поддерживаются планы до 20 × 20 м. Укажите размеры отдельной комнаты.')
         return obj
     except HTTPError as exc:
+        if exc.code in (401, 503):
+            raise failure(503 if provider == 'cliproxy' else 502, 'unavailable',
+                          'Сервис распознавания временно недоступен. Попробуйте позже.') from None
         if exc.code == 429:
             raise failure(429, 'busy', 'Модель перегружена. Попробуйте позже.') from None
         raise failure(502, 'provider', 'Сервис распознавания отклонил запрос.') from None

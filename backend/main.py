@@ -1,4 +1,5 @@
 import os
+from time import monotonic
 from typing import Literal
 
 from fastapi import FastAPI
@@ -83,10 +84,13 @@ def interpret(source: Description) -> Interpretation:
 
 
 def interpret_and_solve(source, emit=None):
+    deadline = monotonic() + 55
     result = extract_with_warnings(source)
     apartment = result.apartment
+    if source.image:
+        result.warnings.append('Масштаб приблизительный. Пропущенные размеры оценены по пропорциям изображения.')
     solution = solve_apartment(apartment, emit, photo=result.placements if source.image else None,
-                               warnings=result.warnings, flexible=True)
+                               warnings=result.warnings, flexible=True, room_boxes=result.room_boxes, deadline=deadline)
     return Interpretation(apartment=apartment, **solution, warnings=[
         *result.warnings,
         'Это черновик. Проверьте габариты, расположение проёмов и несущие стены по обмерам.'

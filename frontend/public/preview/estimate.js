@@ -1,6 +1,7 @@
 import {esc} from './plans.js'
 import {rates} from './rates.js'
 import {furnitureRates} from './furniture-rates.js'
+import {downloadList} from './buy-all.js'
 
 const samplePrices=[
  [/диван/i,45900],[/кроват/i,29900],[/шкаф/i,24900],[/стул/i,4900],
@@ -269,6 +270,7 @@ function draw(){
  get('[data-cost]').textContent='Нет расчёта'
  get('[data-parts]').textContent=get('[data-left]').textContent=''
  get('[data-mark]').hidden=!measurements?.lengths.some(Boolean)
+ get('[data-buy]').disabled=!!work.result.remodel?.reason||!rows.some(r=>r.remodel&&!r.owned)
  for(const el of panel.querySelectorAll('[data-value]'))el.value=book[el.dataset.value]??defaults[el.dataset.value]??''
  get('[role=alert]').textContent=storageError?'Хранилище недоступно. Изменения не сохранятся.':''
  expenses()
@@ -308,6 +310,8 @@ function mount(){
  panel.innerHTML=`<div class="est-head"><h2 id="estimate-title">Смета</h2><button aria-label="Закрыть смету">×</button></div>
  <div role="alert" class="warning"></div>
  <div class="est-summary" aria-live="polite"><div>С ремонтом · ориентир <b data-cost></b></div><div>Уже оплачено <b data-paid></b></div></div>
+ <button class="primary" data-buy aria-describedby="buy-info">Купить всё</button>
+ <small id="buy-info">Скачать TXT со ссылками на мебель из плана «После»</small>
  <p data-parts></p><div data-finish></div><button class="primary" data-review>Перейти к покупкам</button><p data-left></p><button data-mark></button>
  <div data-content></div>
  <h3>Оплачено</h3>
@@ -318,6 +322,7 @@ function mount(){
  get('button').onclick=()=>panel.close()
  get('[data-review]').onclick=()=>{panel.close();if(!cart.open)openCart()}
  panel.onclose=()=>{if(cart.open)showCart(cart.dataset.variant,false,'[value=edit]')}
+ get('[data-buy]').onclick=()=>downloadList(rows)
  get('[data-mark]').onclick=()=>{
   if(!measurements||book.expenses.some(e=>e.jobs===true))return
   const jobs=labor(measurements.lengths,book)

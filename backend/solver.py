@@ -9,7 +9,7 @@ from typing import NamedTuple
 STEP = 10
 SIDE = 6
 BEAM = 12
-FRONT_DEPTH = {'desk': 9, 'wardrobe': 8, 'sofa': SIDE, 'piano': 8}
+FRONT_DEPTH = {'desk': 9, 'wardrobe': 8, 'sofa': SIDE, 'piano': 8, 'storage': SIDE, 'shelf': SIDE}
 
 
 def _role(item):
@@ -19,8 +19,9 @@ def _role(item):
                         ('chair', ('кресл', 'armchair')), ('sofa', ('диван', 'sofa')),
                         ('piano', ('пианино', 'фортепиано', 'рояль', 'piano')),
                         ('shelf', ('стеллаж', 'shelf')),
+                        ('storage', ('обувниц', 'комод', 'dresser', 'shoe cabinet')),
                         ('plant', ('растени', 'куст', 'цветок', 'пальм', 'фикус', 'plant', 'shrub')),
-                        ('dining', ('обеден', 'dining')), ('desk', ('письмен', 'рабочий стол', 'desk'))]:
+                        ('dining', ('обеден', 'dining')), ('desk', ('письмен', 'рабочий стол', 'парта', 'парты', 'desk'))]:
         if any(stem in name for stem in stems):
             return role
     return ''
@@ -78,6 +79,7 @@ class _Candidate(NamedTuple):
     sight: tuple
     contact: int
     clearance: int
+    seat_access: int
     approaches: tuple
 
 
@@ -334,6 +336,7 @@ class _Floor:
                         sight = tuple(self.sight(x, y, w, h)) if wants_window and near & bit else ()
                         facing = angle
                         clearance = 0
+                        seat_access = 0
                         if role == 'plant':
                             contact += 30 * (self.box(x, y, w, h) & self.daylight).bit_count()
                         if role in FRONT_DEPTH:
@@ -350,6 +353,7 @@ class _Floor:
                             if role in ('sofa', 'piano') and (reverse if facing >= 180 else front) & bit:
                                 contact += 190 if role == 'sofa' else 70
                             if role == 'sofa':
+                                seat_access = clearance
                                 lounge = tuple(self.strips(x, y, w, h, angle, 19, cells))[facing // 180]
                                 if lounge:
                                     contact += 40
@@ -418,18 +422,20 @@ class _Floor:
                             for a, b, u, v in self.doors:
                                 gap = max(a - x - w, x - u, b - y - h, y - v, 0)
                                 contact -= max(0, 9 - gap) * (30 if role == 'bed' else 5)
-                        if role in ('wardrobe', 'desk', 'piano'):
+                        if role in FRONT_DEPTH:
                             approaches = ((south, west, north, east)[facing // 90],)
                         if role == 'wardrobe':
                             backs = touches[:2] if angle else touches[2:]
                             if (backs[0] | backs[1]) & bit:
                                 contact += 115
-                        if role in ('bed', 'wardrobe', 'piano'):
+                            if self.box(x, y, w, h) & self.daylight:
+                                contact -= 350
+                        if role in ('bed', 'wardrobe', 'piano', 'shelf'):
                             for a, b, u, v in self.windows:
                                 gap = max(a - x - w, x - u, b - y - h, y - v, 0)
                                 contact -= max(0, (12 if role == 'piano' else 7) - gap) * 24
                         yield _Candidate(x, y, facing, room, self.box(x, y, w, h),
-                                         blocked, access, gates, sight, contact, clearance, approaches)
+                                         blocked, access, gates, sight, contact, clearance, seat_access, approaches)
 
     def reachable(self, free, chosen):
         reached = free & self.entry
@@ -586,15 +592,18 @@ def place(apartment: dict, variant: str, changes: dict, deadline: float, validat
             comfort = [state.rank[2]] * (len(floor.rooms) + 1)
             seats = []
             clearance = 0
-            desk_front = 0
+            protected = 0
             bed_boxes = []
             work_zone = 0
             for placed, r, prev in zip(items, roles, state.chosen):
                 if prev:
                     if not (role == 'chair' and r == 'sofa'):
                         clearance |= prev.clearance
-                    if r == 'desk':
-                        desk_front |= prev.clearance
+                    if r in ('desk', 'bed', 'wardrobe'):
+                        protected |= prev.clearance
+                    if r == 'sofa':
+                        # The chair may share the conversation area, not the seating approach.
+                        protected |= prev.seat_access
                     if role == 'wardrobe' and r == 'bed':
                         w, h = (n // STEP for n in placed['size'])
                         if prev.angle % 180:
@@ -677,10 +686,12 @@ def place(apartment: dict, variant: str, changes: dict, deadline: float, validat
                     quality += 65
                 if role == 'desk' and not weight and any(not ray & state.occupied for ray in c.sight):
                     quality += 90
-                if clearance & c.occupied:
-                    quality -= 550 if desk_front & c.occupied else 155
+                if protected & c.occupied:
+                    quality -= 550
+                elif clearance & c.occupied:
+                    quality -= 155
                 if c.clearance & state.occupied:
-                    quality -= 900 if private_storage or role == 'desk' else 155
+                    quality -= 900 if private_storage or role == 'desk' else 350 if role == 'wardrobe' else 155
                 if work_zone & c.occupied:
                     quality -= 35
                 if seats:
@@ -706,7 +717,8 @@ def place(apartment: dict, variant: str, changes: dict, deadline: float, validat
                     a, b, q, d = state.rank
                     state = state._replace(rank=(a, b, q - 300 * missing, d))
                 beam.append(state)
-                if len(beam) == BEAM:
+                # Keep alternative room assignments until the largest pieces compete for space.
+                if len(beam) == (16 if depth < 2 else BEAM):
                     break
         if not beam:
             break

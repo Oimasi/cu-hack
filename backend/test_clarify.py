@@ -119,9 +119,9 @@ def test_estimated_draft(client, monkeypatch, extra):
         assert 'только по этому вопросу' not in system['content']
         prompts.append(system['content'])
         if len(prompts) == 1:
-            assert timeout <= 25
+            assert timeout == (43 if 'image' in body else 25)
             return reply({'error': 'missing_data'})
-        assert timeout == 11 and prompts[1] != prompts[0]
+        assert timeout == (15 if 'image' in body else 11) and prompts[1] != prompts[0]
         return reply(dict(name='Комната', outline=[[0, 0], [400, 0], [400, 400], [0, 400]],
                           entry=[150, 0, 240, 0], windows=[], walls=[], wishes=[],
                           furniture=[dict(id='D', name='Стол', size=[120, 60], required=True)]))

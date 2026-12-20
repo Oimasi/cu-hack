@@ -1,4 +1,5 @@
 import {plan,esc} from './plans.js'
+import {draft,phase} from './loading.js'
 import {solve,validate} from './api.js'
 import {edit,types} from './editor.js'
 import {mountStart} from './start.js'
@@ -11,6 +12,7 @@ import {updateProposal} from './proposal.js'
 import {updateRedraw} from './redraw.js'
 import {reviewPlan} from './review-plan.js'
 import {setupCollection,unsaved} from './collection.js'
+import {setupExport} from './export-menu.js'
 
 const $=s=>document.querySelector(s), variants=['base','remodel'], names=['Без перепланировки','Перепланировка']
 let jobs=[],active,controller,selected,zoom=100,drag,busy=false
@@ -82,7 +84,7 @@ async function run(list,edited){
  for(const j of list){
   const a=edited||j.input
   const endpoint=j.original?'custom':j.endpoint||'solve'
-  j.phase='Подключение';j.error='';j.retry=a;j.live={a:j.original&&a,result:{},reports:{}}
+  j.phase='Отправляем данные';j.error='';j.retry=a;j.live={a:j.original&&a,result:{},reports:{}}
   if(active===j){selected=drag=null;render()}progress()
   try{
    const data=await solve(a,signal,m=>{
@@ -90,12 +92,12 @@ async function run(list,edited){
     if(m.type==='apartment'){
      j.live.a=m.apartment
     }
-    if(m.type==='search')j.phase=m.variant==='base'?'Расстановка':'Перепланировка'
+    j.phase=phase(j,m)
     if(['preview','variant'].includes(m.type)&&variants.includes(m.variant)){
      j.live.result[m.variant]=m.plan;j.live.reports[m.variant]=m.report
     }
-    if(active===j)render()
-    progress()
+    if(active===j)draft($('main'),j)
+    if(m.type!=='preview')progress()
    },endpoint)
    if(signal.aborted)return
    const apartment=data.apartment||a
@@ -136,7 +138,8 @@ function begin(list){
 }
 $('#open').onclick=()=>$('#file').click()
 $('#file').onchange=e=>{if(e.target.files.length)start(e.target.files[0]);e.target.value=''}
-$('#save').onclick=()=>{
+setupExport({currentJob:()=>active,downloadJSON})
+function downloadJSON(){
  const link=document.createElement('a');link.download='results.json'
  link.href=URL.createObjectURL(new Blob([JSON.stringify({results:jobs.map(j=>j.original.result)},null,2)],{type:'application/json'}));link.click();setTimeout(()=>URL.revokeObjectURL(link.href),3000)
 }
@@ -206,7 +209,8 @@ function render(enter=false){
  const focusKey=focus&&[focus.closest('article').dataset.v,focus.dataset.i]
  const data=current(),a=data?.a,three=document.body.dataset.mode==='3d'
  $('h1').textContent=active.title||a?.name||active.input.name||active.input.id||(active.endpoint==='interpret'?'Распознаём план…':'Строим квартиру…')
- if(!a){$('main').innerHTML=active.error?'План недоступен':'<div class="loading" role="status" aria-label="Расчёт плана" aria-busy="true"></div>';$('#reports').replaceChildren();$('#area').textContent='';tools();return}
+ if(!a||active.live){draft($('main'),active);$('#reports').replaceChildren();$('#area').textContent='';tools();return}
+ const streamed=!!$('.draft svg[data-plan]')&&!enter
  const area=Math.abs(a.outline.reduce((sum,[x,y],j)=>{const [u,v]=a.outline[(j+1)%a.outline.length];return sum+x*v-y*u},0))/20000
  $('#area').textContent=`${active.endpoint||jobs.length>1?'':a.id+' · '}${area.toLocaleString('ru-RU')} м²${active.dirty?' · Черновик':''}`
  if(enter||!$('article')){
@@ -228,7 +232,6 @@ function render(enter=false){
   if(three){
    if(!fig.querySelector('.view-stage'))fig.innerHTML='<div class="view-stage"></div><div class="view-status" role="status"></div>'
    fig.hidden=!!p?.reason
-   fig.classList.toggle('loading',live&&!p?.reason)
    return
   }
   const positions=f=>new Map([...f.querySelectorAll('.item')].map(node=>[node.dataset.id,node.getAttribute('transform')]))
@@ -241,7 +244,7 @@ function render(enter=false){
     if(live||v==='base'){el.removeAttribute('tabindex');el.removeAttribute('role');el.style.pointerEvents='none'}
    })
    if(first)fig.dataset.start=performance.now()
-   if(first||live||fig.dataset.live==='true')assemble(fig,p?.items||[],old,i?positions($('figure')):new Map(),performance.now()-Number(fig.dataset.start),$('main').classList.contains('back'))
+   if(first&&!streamed)assemble(fig,p?.items||[],old,i?positions($('figure')):new Map(),performance.now()-Number(fig.dataset.start),$('main').classList.contains('back'))
    fig.dataset.live=live
    fig.querySelector('.furn').style.pointerEvents=live||v==='base'?'none':''
   }
@@ -459,7 +462,7 @@ try{const saved=localStorage.getItem('metrazh.session');if(saved&&!location.hash
  dlg.onclick=e=>{
   const v=e.target.closest('button')?.value;if(!v)return
   dlg.close()
-  if(v==='save'&&!$('#save').disabled)$('#save').click()
+  if(v==='save'&&!$('#save').disabled)downloadJSON()
   if(v!=='stay'){try{localStorage.removeItem('metrazh.session')}catch{};home.show()}
  }
  const logo=document.querySelector('header strong');logo.style.cursor='pointer';logo.tabIndex=0;logo.setAttribute('role','button')

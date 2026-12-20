@@ -6,6 +6,8 @@ import interpret
 from commands import Command, Reply, execute
 from geometry import validate
 from inventory_edit import apply_inventory
+from solver import _Floor, _role
+from check_live_edits import ROOT, load
 from test_commands import edit, example
 
 
@@ -15,6 +17,50 @@ def source():
     body['apartment']['wishes'] = [dict(id='old', type='near_window', items=['B']),
                                    dict(id='keep', type='exclusive_room', items=['B', 'S'])]
     return Command(**dict(body, text='убери стол и добавь парты'))
+
+
+@pytest.mark.parametrize('key,variant,old,text,name,size', [
+    ('A04', 'remodel', 'L', 'раздели длинный стол на два', 'Рабочий стол', [160, 80]),
+    ('A05', 'base', 'T', 'убери обеденный стол и добавь две парты', 'Парта', [90, 60]),
+])
+def test_group_replacement(key, variant, old, text, name, size):
+    batch = 'docs/Metrazh_Start_Data/batch.json'
+    if not (ROOT / batch).exists() or not (ROOT / 'results.json').exists():
+        pytest.skip('Local demo plans only')
+    apt = load(batch, 'apartments')[key]
+    plan = load('results.json', 'results')[key][variant]
+    index = next(i for i, f in enumerate(apt['furniture'], 1) if f['id'] == old)
+    cmd = Command(apartment=apt, variant=variant, plan=plan, text=text)
+    result = apply_inventory(cmd, dict(action='inventory', remove=[index], add=[dict(name=name, size=size, count=2)]))
+    after = result['plan']
+    assert result['report']['valid'] and all(after.get(k) == plan.get(k) for k in ('remove', 'add'))
+    assert after['items'][:-2] == [p for p in plan['items'] if p['id'] != old]
+    first, second = after['items'][-2:]
+    assert first['angle'] == second['angle']
+    assert (second['x']-first['x'], second['y']-first['y']) == ((0, size[0]) if first['angle'] % 180 else (size[0], 0))
+    furniture = {f['id']: f for f in result['apartment']['furniture']}
+    assert old not in furniture and len(furniture) == len(apt['furniture']) + 1
+    floor = _Floor(apt, plan)
+    origin = next(p for p in plan['items'] if p['id'] == old)
+    room = next(r for r in floor.rooms if r & floor.box(origin['x']//10, origin['y']//10, 1, 1))
+    occupied = fronts = 0
+    for p in after['items']:
+        f = furniture[p['id']]
+        x, y = p['x']//10, p['y']//10
+        w, h = (n//10 for n in (f['size'][::-1] if p['angle'] % 180 else f['size']))
+        occupied |= floor.box(x, y, w, h)
+        if p['id'].startswith('added-'):
+            assert f['required'] and _role(f) == 'desk'
+            front = tuple(floor.strips(x, y, w, h, p['angle'] % 180, 6, room))[p['angle']//180]
+            assert front and room & floor.box(x, y, w, h)
+            fronts |= front
+    assert not fronts & occupied
+
+
+def test_replacement_can_leave_small_room():
+    result = apply_inventory(source(), dict(action='inventory', remove=[1],
+                                            add=[dict(name='Подиум', size=[510, 100])]))
+    assert result['report']['valid'] and result['plan']['items'][-1]['x'] >= 350
 
 
 def test_replace_required_table():

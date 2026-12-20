@@ -15,7 +15,7 @@ const icons={
 const icon=name=>`<svg width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none" aria-hidden="true"><path d="${icons[name]}"/></svg>`
 
 async function shrink(file){
- if(!['image/jpeg','image/webp','image/png'].includes(file.type)||file.size>25e6)throw Error('Выберите JPG, PNG или WebP до 25 МБ.')
+ if(!['image/jpeg','image/webp','image/png'].includes(file.type)||file.size>25e6)throw Error('Выберите JSON до 5 МБ или JPG, PNG, WebP до 25 МБ.')
  const image=await createImageBitmap(file).catch(()=>{throw Error('Не удалось прочитать изображение. Выберите другой файл.')})
  try{
   const c=document.createElement('canvas'), ctx=c.getContext('2d')
@@ -81,8 +81,8 @@ export function mountStart({onFile,onDemo,onCreate}){
        <div class="mic-actions"><button type="button" id="discard">Отмена</button><button type="button" id="pause"></button><button type="button" class="primary" id="finish">Закончить</button></div>
       </div>
       <div id="photos" role="group" aria-label="Прикреплённые фото"></div>
-      <div class="tools"><button type="button" id="attach">${icon('photo')}<span>Фото или план</span><kbd>${/Mac/.test(navigator.platform)?"⌘V":"Ctrl+V"}</kbd></button><button type="button" id="voice" aria-label="Надиктовать описание" title="Надиктовать описание" ${Recognition?'':'hidden'}>${icon('mic')}Голос</button>
-       <input type="file" id="image" multiple accept="image/jpeg,image/png,image/webp" hidden></div>
+      <div class="tools"><button type="button" id="attach">${icon('photo')}<span>Фото или JSON</span><kbd>${/Mac/.test(navigator.platform)?"⌘V":"Ctrl+V"}</kbd></button><button type="button" id="voice" aria-label="Надиктовать описание" title="Надиктовать описание" ${Recognition?'':'hidden'}>${icon('mic')}Голос</button>
+       <input type="file" id="image" multiple accept="image/jpeg,image/png,image/webp,.json,application/json" hidden></div>
      </div>
      <div class="custom" hidden>
       <small id="explain" role="status"></small>
@@ -226,7 +226,7 @@ export function mountStart({onFile,onDemo,onCreate}){
   $('#dimensions button').disabled=sending||total>=14
   filter()
   $('#attach').disabled=sending||photos.length>=photoLimit
-  $('#attach span').textContent=photos.length?`Фото · ${photos.length} из ${photoLimit}`:'Фото или план'
+  $('#attach span').textContent=photos.length?`Фото · ${photos.length} из ${photoLimit}`:'Фото или JSON'
   all('.remove-photo').forEach(button=>button.disabled=sending)
   submit.disabled=sending||(mode==='text'?resizing||!!speech:!total)
   $('#privacy').hidden=mode!=='text'||(!photos.length&&!text.value.trim())
@@ -301,17 +301,27 @@ export function mountStart({onFile,onDemo,onCreate}){
   resizing=false
   refresh()
  }
+ const isPlan=file=>/\.json$/i.test(file.name)||file.type==='application/json'
+ function importFiles(files){
+  if(sending||!files.length)return
+  if(!files.some(isPlan))return addPhotos(files)
+  if(files.length!==1||photos.length||resizing){
+   error.textContent='Загрузите один JSON отдельно от фотографий.'
+   return
+  }
+  run(()=>onFile(files[0]))
+ }
  attach.onclick=()=>picker.click()
  picker.onchange=()=>{
-  addPhotos([...picker.files])
+  importFiles([...picker.files])
   picker.value=''
  }
  dialog.onpaste=e=>{
   if(mode!=='text')return
-  const files=[...e.clipboardData.files].filter(file=>file.type.startsWith('image/'))
+  const files=[...e.clipboardData.files].filter(file=>isPlan(file)||file.type.startsWith('image/'))
   if(!files.length)return
   e.preventDefault()
-  addPhotos(files)
+  importFiles(files)
  }
  prompt.ondragover=e=>{
   if(!e.dataTransfer.types.includes('Files'))return
@@ -325,7 +335,7 @@ export function mountStart({onFile,onDemo,onCreate}){
   prompt.classList.remove('dragging')
   if(!e.dataTransfer.files.length)return
   e.preventDefault()
-  addPhotos([...e.dataTransfer.files])
+  importFiles([...e.dataTransfer.files])
  }
  const panel=$('#dictation'), heard=$('#heard'), pause=$('#pause'), finish=$('#finish'), discard=$('#discard')
  voice.onclick=()=>{
@@ -434,7 +444,8 @@ export function mountStart({onFile,onDemo,onCreate}){
    if(resizing||speech)return
    run(async()=>{
     const image=await photoSheet(photos)
-    clarify({...(value&&{text:value}),...(image&&{image})})
+    if(image)return onCreate('interpret',{text:value,image,allow_estimates:true})
+    clarify({text:value})
    })
   }else run(()=>onCreate('generate',{furniture:choices()}))
  }

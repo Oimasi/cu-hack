@@ -109,7 +109,7 @@ const partition: Draft['walls'][number] = {
 const divided = reshape({ ...studio, walls: [partition] }, moveVertex(studio.outline, true, 2, [600, 500]))
 const two = finishDraft(divided, 'Две комнаты')
 assert.ok('apt' in two)
-assert.deepEqual(two.apt.walls, [{ ...partition, id: 'w1', line: [200, 0, 200, 500], door: [200, 210, 200, 300] }])
+assert.deepEqual(two.apt.walls, [{ ...partition, id: 'w1', line: [200, 0, 200, 500] }])
 assert.deepEqual(computeRooms(two.apt, wallsFor(two.apt, 'base')).rooms.map(room => room.area), [10, 20])
 
 function rejectDraft(changes: Partial<Draft>, reason: RegExp) {
@@ -118,7 +118,7 @@ function rejectDraft(changes: Partial<Draft>, reason: RegExp) {
   assert.match(result.error, reason)
 }
 rejectDraft({ closed: false }, /Замкните/)
-rejectDraft({ outline: rectangle(1010, 450) }, /1000/)
+rejectDraft({ outline: rectangle(2010, 450) }, /2000/)
 rejectDraft({ outline: [[0, 0], [600, 0], [600, 450], [200, 450], [200, -50], [0, -50]] }, /пересекаться/)
 rejectDraft({ entry: null }, /Вход/)
 rejectDraft({ entry: [250, 0, 350, 0] }, /90 см/)
@@ -131,7 +131,20 @@ rejectDraft({ walls: [{ ...partition, door: [200, 10, 200, 140] }] }, /проё�
 rejectDraft({ walls: [{ ...partition, line: [200, 0, 200, 400] }] }, /свободный конец/)
 rejectDraft({ walls: [{ ...partition, line: [200, 0, 200, 460] }] }, /внутри/)
 rejectDraft({ walls: [partition], entry: [200, 0, 290, 0] }, /касаться/)
-rejectDraft({ walls: Array(4).fill(partition) }, /трёх/)
+rejectDraft({ walls: Array(13).fill(partition) }, /12/)
+const complex: Draft = {
+  ...studio, imported: true, outline: rectangle(1900, 1100), entry: [20, 0, 100, 0],
+  walls: Array.from({ length: 12 }, (_, i) => {
+    const x = (i + 1) * 150
+    return { id: `source${i}`, line: [x, 0, x, 1100], door: [x, 130, x, 220], load_bearing: i === 0 }
+  }),
+}
+complex.walls[0].door = [150, 0, 150, 80]
+complex.walls[11].door = [1800, 300, 1800, 410]
+const resized = finishDraft(reshape(complex, rectangle(2000, 1200)), 'Большая квартира')
+assert.ok('apt' in resized)
+assert.deepEqual(resized.apt.walls, complex.walls.map(w => ({ ...w, line: [...w.line.slice(0, 3), 1200] })))
+assert.deepEqual(finishDraft({ ...resized.apt, closed: true, imported: true }, resized.apt.name), resized)
 console.log('drawer ok')
 
 // Мастер — от шаблона до той же квартиры, которую получает экран мебели.

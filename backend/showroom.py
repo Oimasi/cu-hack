@@ -59,8 +59,9 @@ def best(apt, variant):
 
     sofa, h = sizes['sofa']
     put('sofa', (start - sofa) // 2, 30)
-    put('coffee', (start - sizes['coffee'][0]) // 2, 90 + h)
-    put('lounge', 20, 80 + h, 270)
+    # Leave a walker-wide strip on both seating fronts.
+    put('coffee', max((start - sizes['coffee'][0]) // 2, 70 + sizes['lounge'][1]), 90 + h)
+    put('lounge', 10, 90 + h, 270)
 
     w, h = sizes['dining']
     table_y = depth - 170 - h

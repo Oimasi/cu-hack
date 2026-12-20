@@ -2,7 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { bbox, snap } from '../../geometry'
 import {
-  draftRooms, entrySide, finishDraft, movePartition, rebuildPlan, roomWalls, templateSize,
+  draftRooms, entrySide, finishDraft, MAX_SIDE, movePartition, rebuildPlan, roomWalls, templateSize,
   toggleFixture, wallPositions, type Dimensions, type Draft, type Fixture, type Shape,
 } from '../../drawer'
 import type { Apartment, Pt, Seg } from '../../types'
@@ -34,7 +34,7 @@ const movable = computed(() => {
   if (!size.value) return false
   const walls = draft.value.walls
   const generated = roomWalls(size.value, walls.length + 1, wallPositions(walls))
-  return walls.every(({ line }, i) => line.every((n, j) => n === generated[i].line[j]))
+  return generated.length === walls.length && walls.every(({ line }, i) => line.every((n, j) => n === generated[i].line[j]))
 })
 const result = computed(() => finishDraft(draft.value, props.name.trim() || 'Моя квартира'))
 const meters = (n: number) => (n / 100).toLocaleString('ru-RU')
@@ -53,7 +53,7 @@ type Field = [Key, string, number, number]
 const fields = computed<Field[]>(() => {
   const s = size.value
   if (!s) return []
-  const result: Field[] = [['width', 'Ширина', minWidth[s.shape], 1000], ['depth', 'Длина', minDepth[s.shape], 1000]]
+  const result: Field[] = [['width', 'Ширина', minWidth[s.shape], MAX_SIDE], ['depth', 'Длина', minDepth[s.shape], MAX_SIDE]]
   if (s.shape !== 'rectangle') {
     result.push(['cutWidth', 'Ширина выреза', 120, s.width - (s.shape === 'corner' ? 160 : 320)],
       ['cutDepth', 'Длина выреза', 120, s.depth - 240])
@@ -62,6 +62,10 @@ const fields = computed<Field[]>(() => {
 })
 function rebuild(s: Dimensions, count: number) {
   const before = draft.value
+  if (before.walls.length > 3) {
+    notice.value = 'Чтобы сохранить все перегородки, измените план в режиме «Для профи».'
+    return
+  }
   const next = rebuildPlan(before, s, count)
   notice.value = (before.entry && !next.entry) || before.windows.length !== next.windows.length
     ? 'Некоторые проёмы не поместились. Проверьте окна и вход на третьем шаге.' : ''

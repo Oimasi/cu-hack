@@ -19,6 +19,8 @@
 #estimate .est-item input{width:106px;flex:none}
 #estimate .est-item input[type=checkbox]{width:20px;height:20px;min-height:0;cursor:pointer;accent-color:var(--accent)}
 #estimate [data-mark]{width:100%;white-space:normal}
+#estimate [data-buy]{width:100%;margin:12px 0 4px}
+#estimate #buy-info{display:block;text-align:center}
 #estimate [data-balance]:empty{display:none}
 #estimate input{min-width:0}
 #estimate [data-list]>div{flex-wrap:wrap;overflow-wrap:anywhere}
