@@ -242,3 +242,15 @@ header #display{margin-left:0}
 #wishes summary{white-space:nowrap}
 @media(min-width:641px){figure{height:clamp(340px,calc(100dvh - 235px),900px)}}
 main article h2,main article h2 b{color:var(--ink)!important}
+
+/* кнопки загрузки/скачивания в шапке — тихие иконки */
+header #open,header #save{display:grid!important;place-items:center;width:40px;height:40px;padding:0;border:0;background:none;color:var(--pine);border-radius:10px;opacity:.75}
+header #open:hover,header #save:hover:not(:disabled){opacity:1;background:#edf5ef}
+header #save:disabled{opacity:.3}
+header .view-controls{margin-left:auto}
+#leave{border:0;border-radius:18px;padding:24px;max-width:min(420px,92vw);box-shadow:0 24px 70px #162c2455}
+#leave::backdrop{background:#16302a66}
+#leave h2{margin:0 0 8px;font-size:20px}#leave p{margin:0 0 18px;color:#54685f}
+#leave div{display:flex;flex-direction:column;gap:8px}#leave button{border-radius:999px;min-height:44px}
+#new-project{display:none!important}
+#leave{position:fixed;inset:0;margin:auto;height:fit-content;width:min(420px,92vw);max-height:90dvh}

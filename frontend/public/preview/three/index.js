@@ -690,7 +690,7 @@ export function mount3D(container,apartment,plan,{onSelect,onMove,appearances={}
   camera.position.copy(home).add(target);controls.target.copy(target);controls.update()
   const reduced=matchMedia('(prefers-reduced-motion: reduce)')
   controls.enableDamping=!reduced.matches;controls.dampingFactor=.2
-  let frame=0,active=true,transition,view,press,selected=null,drag,walk,motion
+  var tb;let frame=0,active=true,transition,view,press,selected=null,drag,walk,motion
   function pose(piece,{x,z,angle,sx,sz},amount=1,lift=0){
     const {g,contact}=piece
     piece.amount=amount
@@ -834,7 +834,7 @@ export function mount3D(container,apartment,plan,{onSelect,onMove,appearances={}
     if(selected===next)return
     selected=next
     for(const piece of pieces){piece.prevGlow=piece.glow;piece.highlightAt=performance.now()}
-    request()
+    toolbar();request()
   }
   function setColor(id,hex){
     const piece=pieces.find(p=>p.id===id)
@@ -915,6 +915,26 @@ export function mount3D(container,apartment,plan,{onSelect,onMove,appearances={}
     if(commit&&(piece.block[0]!==x||piece.block[1]!==y)){walk.refresh();onMove?.(piece.id,piece.block[0],piece.block[1])}
     renderer.shadowMap.needsUpdate=true;request()
   }
+  tb=document.createElement('div')
+  tb.style.cssText='position:absolute;left:10px;top:10px;z-index:6;display:none;align-items:center;gap:6px;padding:6px 6px 6px 14px;background:#fffffff2;border-radius:999px;box-shadow:0 8px 26px #162c2433;font:600 14px Segoe UI,sans-serif;color:#16302a;max-width:calc(100% - 20px);white-space:nowrap'
+  root.append(tb)
+  function toolbar(){
+    if(!tb)return
+    const piece=pieces.find(p=>p.id===selected)
+    tb.replaceChildren()
+    if(!walk?.walking||!piece){tb.style.display='none';return}
+    tb.style.display='flex'
+    const label=document.createElement('span');label.textContent=carry?'Несёте предмет':'Предмет выбран';label.style.marginRight='4px';tb.append(label)
+    const add=(text,fn,primary)=>{const b=document.createElement('button');b.type='button';b.textContent=text
+      b.style.cssText='border:0;border-radius:999px;height:36px;padding:0 14px;cursor:pointer;font:inherit;background:'+(primary?'#16574d':'#eef4f1')+';color:'+(primary?'white':'#16574d');
+      b.onclick=e=>{e.stopPropagation();fn()};b.onpointerdown=e=>e.stopPropagation();tb.append(b)}
+    if(carry){add('Поставить',()=>{drop(true);toolbar()},true);add('Отмена',()=>{drop(false);toolbar()})}
+    else{
+      add('Перенести',()=>{pickUp(piece.id);toolbar()},true)
+      add('Повернуть',()=>document.querySelector('#rotate')?.click())
+      add('✕',()=>{select(null);onSelect?.(null);toolbar()})
+    }
+  }
   function cancel(){press=null;endDrag(false)}
   listen('pointercancel',cancel);listen('lostpointercapture',cancel)
   window.addEventListener('blur',cancel,{signal:taps.signal})
@@ -923,9 +943,9 @@ export function mount3D(container,apartment,plan,{onSelect,onMove,appearances={}
     endDrag(true)
     if(!tap||!view)return
     if(walk?.walking&&onMove){
-      if(carry){drop(true);return}
+      if(carry){drop(true);toolbar();return}
       const hit=hitItem(canvas,scene,view,e)
-      if(hit!=null){pickUp(hit);return}
+      select(hit===selected?null:hit);onSelect?.(selected);toolbar();return
     }
     const id=hitItem(canvas,scene,view,e)
     select(id===selected?null:id)
@@ -1005,7 +1025,7 @@ export function mount3D(container,apartment,plan,{onSelect,onMove,appearances={}
   button('Вернуть исходный вид','M3 10a9 9 0 1 1 2 8M3 4v6h6')
   setPlan(plan,{animate:false})
   walk=createWalk({root,canvas,bar,outline,windows,blocks,cx,cy,W,D,camera,controls,reduced,request,
-    onSwitch(){drop(true);cancel();advanceMotion(Infinity);transition=null;renderer.shadowMap.needsUpdate=true}})
+    onSwitch(){drop(true);cancel();setTimeout(toolbar,0);advanceMotion(Infinity);transition=null;renderer.shadowMap.needsUpdate=true}})
   const resize=new ResizeObserver(()=>{
     const w=root.clientWidth,h=root.clientHeight
     if(!w||!h)return

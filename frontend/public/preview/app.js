@@ -113,6 +113,7 @@ async function start(file,endpoint,body){
   const a=batch.apartments
    if(!endpoint&&(batch.version!==1||batch.unit!=='cm'||batch.grid!==10||!Array.isArray(a)||!a.length||a.length>10||a.some(x=>typeof x?.id!=='string'||!x.id.trim())||new Set(a.map(x=>x.id)).size!==a.length))throw Error('Нужен batch.json версии 1: от 1 до 10 квартир с разными ID, сетка 10 см.')
    home.hide()
+   try{localStorage.setItem('metrazh.session',JSON.stringify(batch))}catch{}
   controller?.abort();controller=new AbortController();$('#notice').textContent=''
     jobs=a.map(input=>({input,endpoint,source:file?.name||''}))
   $('#apartments').hidden=jobs.length<2
@@ -413,3 +414,21 @@ document.addEventListener('click',e=>{
   else if(e.target.closest('nav button,#edit,#reset,#open,#save,#new-project,#replay,#view3d,#estimate-actions button'))closeMenu(menu)
  }
 },true)
+
+// Восстановление после перезагрузки
+try{const saved=localStorage.getItem('metrazh.session');if(saved)start(new File([saved],'batch.json',{type:'application/json'})).catch(()=>{localStorage.removeItem('metrazh.session')})}catch{}
+// Клик по названию: спросить, что сделать с текущим проектом
+{
+ const dlg=document.createElement('dialog');dlg.id='leave'
+ dlg.innerHTML=`<h2>Вернуться на главную?</h2><p>Текущий проект и правки на этой странице пропадут.</p><div><button class="primary" value="stay">Остаться</button><button value="save">Скачать и выйти</button><button value="leave">Просто выйти</button></div>`
+ document.body.append(dlg)
+ dlg.onclick=e=>{
+  const v=e.target.closest('button')?.value;if(!v)return
+  dlg.close()
+  if(v==='save'&&!$('#save').disabled)$('#save').click()
+  if(v!=='stay'){try{localStorage.removeItem('metrazh.session')}catch{};home.show()}
+ }
+ const logo=document.querySelector('header strong');logo.style.cursor='pointer';logo.tabIndex=0;logo.setAttribute('role','button')
+ const ask=()=>{if(jobs?.length)dlg.showModal();else home.show()}
+ logo.onclick=ask;logo.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();ask()}}
+}
