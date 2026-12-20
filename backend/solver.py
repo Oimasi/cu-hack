@@ -9,7 +9,7 @@ from typing import NamedTuple
 STEP = 10
 SIDE = 6
 BEAM = 12
-FRONT_DEPTH = {'desk': 9, 'wardrobe': 8, 'sofa': SIDE}
+FRONT_DEPTH = {'desk': 9, 'wardrobe': 8, 'sofa': SIDE, 'piano': 8}
 
 
 def _role(item):
@@ -17,6 +17,7 @@ def _role(item):
     for role, stems in [('bed', ('кроват', 'тахт', 'кушетк', 'спальное место', 'bed')),
                         ('wardrobe', ('шкаф', 'wardrobe')),
                         ('chair', ('кресл', 'armchair')), ('sofa', ('диван', 'sofa')),
+                        ('piano', ('пианино', 'фортепиано', 'рояль', 'piano')),
                         ('shelf', ('стеллаж', 'shelf')),
                         ('plant', ('растени', 'куст', 'цветок', 'пальм', 'фикус', 'plant', 'shrub')),
                         ('dining', ('обеден', 'dining')), ('desk', ('письмен', 'рабочий стол', 'desk'))]:
@@ -78,6 +79,18 @@ class _Candidate(NamedTuple):
     contact: int
     clearance: int
     approaches: tuple
+
+
+def _conversation(sofa, size, chair, chair_size):
+    # Aim for a chair across the coffee-table space, not behind the sofa.
+    width, depth = (n // STEP for n in size)
+    w, h = (n // STEP for n in chair_size)
+    if chair.angle % 180:
+        w, h = h, w
+    x, y = chair.x - sofa.x, chair.y - sofa.y
+    gap = (y-depth, -x-w, -y-h, x-depth)[sofa.angle // 90]
+    offset = abs((2*y+h if sofa.angle % 180 else 2*x+w) - width)
+    return max(0, 210 - 10*abs(gap-12) - 3*offset)
 
 
 class _Floor:
@@ -276,7 +289,7 @@ class _Floor:
             near = self.window_mask(w, h) if wants_window else 0
             if role == 'plant' and not wants_window:
                 near = _shift_union(_shift_union(self.daylight, w, 1), h, p)
-            if role == 'bed':
+            if role in ('bed', 'sofa', 'piano'):
                 vertical, horizontal = self.blind
                 if angle == 0:
                     front = _shift_intersection(horizontal, w, 1)
@@ -334,6 +347,18 @@ class _Floor:
                                 clearance = other
                             if clearance:
                                 contact += 70
+                            if role in ('sofa', 'piano') and (reverse if facing >= 180 else front) & bit:
+                                contact += 190 if role == 'sofa' else 70
+                            if role == 'sofa':
+                                lounge = tuple(self.strips(x, y, w, h, angle, 19, cells))[facing // 180]
+                                if lounge:
+                                    contact += 40
+                                    clearance = lounge
+                            if role == 'sofa' and cells & self.entry:
+                                a, b, u, v = self.doors[0]
+                                aligned = y < v and b < y+h if angle else x < u and a < x+w
+                                if aligned and (b >= y+h, u <= x, v <= y, a >= x+w)[facing // 90]:
+                                    contact -= 130
                             # Side light avoids glare on a desk screen.
                             if role == 'desk' and 0 in sight:
                                 ends = (self.box(x, y, w, 1) | self.box(x, y+h, w, 1) if angle else
@@ -381,6 +406,7 @@ class _Floor:
                                 foot = tuple(self.strips(x, y, w, h, angle, SIDE, cells))[facing // 180]
                                 if foot:
                                     contact += 40
+                                    clearance |= foot
                             else:
                                 foot = tuple(self.strips(x, y, w, h, angle, SIDE, cells))[facing // 180]
                                 if foot:
@@ -392,15 +418,16 @@ class _Floor:
                             for a, b, u, v in self.doors:
                                 gap = max(a - x - w, x - u, b - y - h, y - v, 0)
                                 contact -= max(0, 9 - gap) * (30 if role == 'bed' else 5)
-                        if role == 'wardrobe':
+                        if role in ('wardrobe', 'desk', 'piano'):
                             approaches = ((south, west, north, east)[facing // 90],)
+                        if role == 'wardrobe':
                             backs = touches[:2] if angle else touches[2:]
                             if (backs[0] | backs[1]) & bit:
-                                contact += 40
-                        if role in ('bed', 'wardrobe'):
+                                contact += 115
+                        if role in ('bed', 'wardrobe', 'piano'):
                             for a, b, u, v in self.windows:
                                 gap = max(a - x - w, x - u, b - y - h, y - v, 0)
-                                contact -= max(0, 7 - gap) * 24
+                                contact -= max(0, (12 if role == 'piano' else 7) - gap) * 24
                         yield _Candidate(x, y, facing, room, self.box(x, y, w, h),
                                          blocked, access, gates, sight, contact, clearance, approaches)
 
@@ -559,10 +586,21 @@ def place(apartment: dict, variant: str, changes: dict, deadline: float, validat
             comfort = [state.rank[2]] * (len(floor.rooms) + 1)
             seats = []
             clearance = 0
+            desk_front = 0
+            bed_boxes = []
             work_zone = 0
             for placed, r, prev in zip(items, roles, state.chosen):
                 if prev:
-                    clearance |= prev.clearance
+                    if not (role == 'chair' and r == 'sofa'):
+                        clearance |= prev.clearance
+                    if r == 'desk':
+                        desk_front |= prev.clearance
+                    if role == 'wardrobe' and r == 'bed':
+                        w, h = (n // STEP for n in placed['size'])
+                        if prev.angle % 180:
+                            w, h = h, w
+                        bed_boxes.append((prev.room, floor.clipped_box(prev.x-18, prev.y-18,
+                                                                      prev.x+w+18, prev.y+h+18)))
                     if role == 'sofa' and r == 'desk':
                         w, h = (n // STEP for n in placed['size'])
                         if prev.angle % 180:
@@ -574,8 +612,24 @@ def place(apartment: dict, variant: str, changes: dict, deadline: float, validat
                     comfort[room] += 180
                 if role == 'bed':
                     comfort[room] += privacy[room]
+                    if 'desk' in here and 'bed' not in here:
+                        comfort[room] += 90
+                    if 'piano' in here:
+                        comfort[room] -= 480
                 elif item['id'] in bedroom_items:
                     comfort[room] += privacy[room] // 2
+                if role == 'piano' and 'bed' in here:
+                    comfort[room] -= 480
+                if role == 'desk' and len(beds) > 1:
+                    cells = floor.rooms[room-1]
+                    if (item['id'] not in bedroom_items and cells & floor.entry and cells & floor.daylight
+                            and not _shift_intersection(_shift_intersection(cells, 25, 1), 25, floor.pitch)):
+                        # Use a compact window bay before taking the family lounge.
+                        comfort[room] += 60
+                    else:
+                        comfort[room] += privacy[room] // 3
+                    if 'desk' in here:
+                        comfort[room] -= 110
                 if role in ('dining', 'sofa') and not floor.rooms[room-1] & floor.daylight:
                     comfort[room] -= 65
                 if role == 'sofa' and not _shift_intersection(
@@ -594,12 +648,13 @@ def place(apartment: dict, variant: str, changes: dict, deadline: float, validat
                         and not floor.rooms[room-1] & floor.daylight):
                     comfort[room] += 140
                 if (role == 'wardrobe' and 'bed' in here) or (role == 'bed' and 'wardrobe' in here):
-                    comfort[room] += 140
+                    comfort[room] += 260 if len(beds) > 1 and 'wardrobe' not in here else 140
                 if (role == 'sofa' and 'bed' in here) or (role == 'bed' and 'sofa' in here):
                     comfort[room] -= 220
             if role in ('chair', 'sofa'):
                 partner = 'chair' if role == 'sofa' else 'sofa'
-                seats = [prev for r, prev in zip(roles, state.chosen) if prev and r == partner]
+                seats = [(prev, placed['size']) for r, prev, placed in zip(roles, state.chosen, items)
+                         if prev and r == partner]
             for i, c in enumerate(candidates):
                 if i % 32 == 0 and monotonic() >= deadline:
                     break
@@ -618,19 +673,20 @@ def place(apartment: dict, variant: str, changes: dict, deadline: float, validat
                 if c.sight and any(not ray & state.occupied for ray in c.sight):
                     light += weight
                 quality = comfort[c.room] + c.contact
+                if bed_boxes and any(c.room == room and zone & c.occupied for room, zone in bed_boxes):
+                    quality += 65
                 if role == 'desk' and not weight and any(not ray & state.occupied for ray in c.sight):
                     quality += 90
                 if clearance & c.occupied:
-                    quality -= 155
+                    quality -= 550 if desk_front & c.occupied else 155
                 if c.clearance & state.occupied:
-                    quality -= 900 if private_storage else 155
+                    quality -= 900 if private_storage or role == 'desk' else 155
                 if work_zone & c.occupied:
                     quality -= 35
                 if seats:
-                    quality += max((140 - abs(c.x - s.x) - abs(c.y - s.y)
-                                    for s in seats if s.room == c.room), default=0)
-                    if any(c.blocked & s.blocked for s in seats):
-                        quality -= 10
+                    quality += max((_conversation(c, item['size'], s, size) if role == 'sofa' else
+                                    _conversation(s, size, c, item['size'])
+                                    for s, size in seats if s.room == c.room), default=0)
                 rank = (relations + light, optional, quality, free.bit_count())
                 rooms = room_prefix + c.room
                 bucket = (rooms, c.x // 8, c.y // 8)

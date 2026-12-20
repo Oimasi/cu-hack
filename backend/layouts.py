@@ -15,7 +15,7 @@ def _touch(a, b):
     return max(a[0], b[0]) <= min(a[2], b[2]) and max(a[1], b[1]) <= min(a[3], b[3])
 
 
-def _rooms(boundary, lines, windows):
+def _rooms(boundary, lines, windows, doors=()):
     # Compress each grid axis at vertices. Closed walls are exact cell edges.
     segments = boundary + lines
     xs = sorted({s[i] for s in segments for i in (0, 2)})
@@ -51,17 +51,21 @@ def _rooms(boundary, lines, windows):
         width = max(xs[i + 1] for i, _ in members) - min(xs[i] for i, _ in members)
         depth = max(ys[j + 1] for _, j in members) - min(ys[j] for _, j in members)
         area = sum((xs[i + 1] - xs[i]) * (ys[j + 1] - ys[j]) for i, j in members)
-        rooms.append((width, depth, area, []))
+        rooms.append((width, depth, area, [], []))
 
     if any(a not in labels or b not in labels or labels[a] == labels[b] for a, b in blocked):
         return []  # At least one wall faces the outside or does not separate rooms.
-    for a, b, c, d in windows:
+    for index, (a, b, c, d) in enumerate((*windows, *doors)):
         x, y = (a + c) / 2, (b + d) / 2
         for dx, dy in ((-1, 0), (1, 0)) if a == c else ((0, -1), (0, 1)):
             cell = bisect_right(xs, x + dx) - 1, bisect_right(ys, y + dy) - 1
-            if cell in labels:
-                rooms[labels[cell]][3].append((a == c, c - a + d - b))
+            if cell not in labels:
+                continue
+            room = rooms[labels[cell]]
+            if index < len(windows):
+                room[3].append((a == c, c - a + d - b))
                 break
+            room[4].append(index - len(windows))
     return rooms
 
 
@@ -73,7 +77,7 @@ def _quality(rooms, furniture, wishes):
         key = item["id"]
         a, b = item["size"]
         fits[key], near[key] = set(), set()
-        for i, (width, depth, area, windows) in enumerate(rooms):
+        for i, (width, depth, area, windows, _) in enumerate(rooms):
             if a * b + 3600 > area:
                 continue
             for w, d in ((a, b), (b, a)):
@@ -205,7 +209,10 @@ def proposals(apartment: dict) -> Iterator[dict]:
                for key in wish['items']}
     bed_span = max((f['size'][0] + 60 for f in apartment['furniture'] if f['id'] in private
                     and f['size'][0] >= 140 and _role(f) == 'bed'), default=0)
+    beds = {f['id'] for f in apartment['furniture'] if _role(f) == 'bed'}
+    family = any(w['type'] == 'separate' and beds.issuperset(w['items']) for w in apartment['wishes'])
     candidates = []
+    private_splits = []
     # In a studio, try a coat closet and an aisle before the windowed living space.
     hall_depth = 0
     if not walls and len(boundary) == 4 and any(_role(f) == 'bed' for f in apartment['furniture']):
@@ -214,7 +221,9 @@ def proposals(apartment: dict) -> Iterator[dict]:
 
     def rank(removed, remaining, line=None, old_door=None):
         lines = tuple(w["line"] for w in remaining)
-        rooms = _rooms(boundary, lines + ((line,) if line else ()), windows)
+        # A new split away from existing openings has the same neighbours along its length.
+        portals = (entry, *(w['door'] for w in remaining), line) if family and line and not removed else ()
+        rooms = _rooms(boundary, lines + ((line,) if line else ()), windows, portals)
         score = _quality(rooms, apartment["furniture"], apartment["wishes"])
         if score is None:
             return
@@ -231,6 +240,19 @@ def proposals(apartment: dict) -> Iterator[dict]:
                 for a, b, u, v in (entry, *(w['door'] for w in remaining)):
                     gap = max(a-line[2], line[0]-u, b-line[3], line[1]-v)
                     cost += max(0, 30-gap) / 10
+            if portals and cost == 1:
+                # Balance a daylight living area against the smaller of two private bedrooms.
+                bedrooms = [r for r in rooms if r[3] and len(r[4]) == 1 and 0 not in r[4]
+                            and min(r[:2]) >= 220 and r[2] >= 80000]
+                living = max((r[2] for r in rooms if r[3] and len(r[4]) > 1 and 0 not in r[4]), default=0)
+                if len(bedrooms) >= 2 and living >= 120000:
+                    for door in doors:
+                        gap = min(max(a-door[2], door[0]-u, b-door[3], door[1]-v)
+                                  for a, b, u, v in portals[:-1])
+                        # Beyond a 2.4 m short side, reserve spare space for the common room.
+                        short = min(min(r[:2]) for r in bedrooms)
+                        private_splits.append((living * min(short, 240), gap, line, door))
+                    return
             candidates.append((score - cost, tuple(w["id"] for w in removed), line, doors))
 
     for count in range(1, len(removable) + 1):
@@ -245,6 +267,11 @@ def proposals(apartment: dict) -> Iterator[dict]:
         for line in _splits(boundary, remaining, openings):
             if not removed or line != tuple(removed[0]["line"]):
                 rank(removed, remaining, line)
+
+        # Try these before spending the placement budget ranking demolition options.
+        if not removed:
+            for _, _, line, door in sorted(private_splits, reverse=True):
+                yield {'remove': [], 'add': [{'line': list(line), 'door': list(door)}]}
 
     # Spread the first few solver calls across distinct edits, not adjacent grid lines.
     distinct, nearby, groups = [], [], {}

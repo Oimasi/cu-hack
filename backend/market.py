@@ -4,6 +4,11 @@ import re
 from contextlib import closing
 from http.client import HTTPException as HTTPError, HTTPSConnection
 from time import monotonic
+from urllib.parse import urljoin, urlsplit
+
+import ozon_wb
+import retail
+import shops
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
@@ -12,7 +17,28 @@ from pydantic import BaseModel
 
 MAX_BYTES = 4 * 1024 * 1024
 TIMEOUT = 8
-INVALID = {'message': 'Укажите HTTPS-ссылку на карточку товара Диван.ру.'}
+INVALID = {'message': 'Укажите HTTPS-ссылку на карточку товара поддерживаемого магазина.'}
+CARDS = {
+    'www.divan.ru': r'/product/[a-zA-Z0-9_-]{1,256}/?',
+    'www.ozon.ru': r'/(?:product/(?:[\w-]+-)?[0-9]+|t/[\w-]+)/?',
+    'www.wildberries.ru': r'/catalog/[1-9][0-9]{0,9}(?:/detail\.aspx)?/?',
+    'market.yandex.ru': r'/(?:(?:card|product--[\w-]+|product)/(?:[\w-]+/)?[0-9]+|cc/[\w-]+)/?',
+    'lenta.com': r'/product/[\w-]+/?',
+    'www.vseinstrumenti.ru': r'/product/[\w-]+/?',
+}
+HOSTS = {host.removeprefix('www.'): host for host in CARDS}
+HOSTS['wb.ru'] = 'www.wildberries.ru'
+
+
+def _card(url):
+    if len(url) > 2048:
+        return None
+    match = re.fullmatch(r'https://(?:www\.|m\.)?([a-z.]+)(?::443)?(/[^?#]*)(?:[?#].*)?', url)
+    host = match and HOSTS.get(match[1])
+    if not host or not re.fullmatch(CARDS[host], match[2], re.ASCII):
+        return None
+    path = match[2].rstrip('/') if host == 'www.divan.ru' else match[2]
+    return 'https://' + host + path
 
 
 class ProductRoute(APIRoute):
@@ -36,6 +62,7 @@ class ProductLink(BaseModel):
 
 
 class Product(ProductLink):
+    partial: bool
     name: str
     image: str | None
     width: float | None
@@ -45,12 +72,28 @@ class Product(ProductLink):
     sku: str | None
 
 
-def _fetch(path: str) -> str:
-    deadline = monotonic() + TIMEOUT
-    with closing(HTTPSConnection('www.divan.ru', 443, timeout=5)) as connection:
+def _fetch_wb(url: str) -> str:
+    parts = urlsplit(url)
+    if parts.netloc not in ozon_wb.WB_HOSTS or not re.fullmatch(r'/vol\d+/part\d+/\d+/info/ru/card\.json', parts.path):
+        raise ValueError('WB host')
+    return _request(url, monotonic() + TIMEOUT, redirects=0)[0]
+
+
+def _request(url, deadline, redirects=2):
+    parts = urlsplit(url)
+    host, path = parts.hostname, parts.path
+    remaining = deadline - monotonic()
+    if remaining <= 0:
+        raise TimeoutError
+    with closing(HTTPSConnection(host, 443, timeout=min(5, remaining))) as connection:
         connection.request('GET', path)
         with connection.getresponse() as response:
-            if response.status != 200:  # Never follow Location, even on the same host.
+            if redirects and response.status in (301, 302, 303, 307, 308):
+                location = response.getheader('Location')
+                target = location and _card(urljoin(url, location))
+                if target and target != url and urlsplit(target).hostname == host:
+                    return _request(target, deadline, redirects - 1)
+            if response.status != 200:
                 raise HTTPException(502, {'message': 'Магазин не открыл карточку. Проверьте ссылку.'})
             body = bytearray()
             while chunk := response.read1(65536):
@@ -59,10 +102,10 @@ def _fetch(path: str) -> str:
                 if len(body) + len(chunk) > MAX_BYTES:
                     raise HTTPException(502, {'message': 'Страница товара слишком большая.'})
                 body.extend(chunk)
-            return body.decode('utf-8')
+            return body.decode('utf-8'), url
 
 
-def _parse(page: str, url: str) -> Product:
+def _parse(page: str, url: str) -> dict:
     for raw in re.findall(r'<script type="application/ld\+json">(.*?)</script>', page, re.S):
         item = json.loads(raw)
         if isinstance(item, dict) and item.get('@type') == 'ProductGroup':
@@ -99,22 +142,39 @@ def _parse(page: str, url: str) -> Product:
     elif re.search(r'\b(кровать|матрас)\b', name, re.I) and 'диван' not in name.lower():
         width, depth = depth, width
     sku = item.get('sku')
-    return Product(url=url, name=name.strip(), image=image, width=width, depth=depth,
+    return dict(name=name.strip(), image=image, width=width, depth=depth,
                    height=sizes.get('Высота'), price=price,
                    sku=str(sku) if type(sku) in (str, int) else None)
 
 
+def _load(url):
+    host = urlsplit(url).hostname
+    if host == 'www.wildberries.ru':
+        data = ozon_wb.enrich(url, _fetch_wb)
+        data.setdefault('sku', urlsplit(url).path.split('/')[2])
+    else:
+        page, url = _request(url, monotonic() + TIMEOUT)
+        parser = {'www.divan.ru': _parse, 'www.ozon.ru': ozon_wb.parse,
+                  'market.yandex.ru': shops.parse}.get(host, retail.parse)
+        data = parser(page, url)
+        if host == 'market.yandex.ru' and not re.fullmatch(
+                r'https://(?:[a-z0-9-]+\.)+(?:yandex\.net|yandex\.ru|yastatic\.net)/[^\s\\]+', data.get('image', '')):
+            data.pop('image', None)
+    if not data:
+        raise ValueError('No product data')
+    fields = {key: data.get(key) for key in ('sku', 'image', 'width', 'depth', 'height', 'price')}
+    name = data.get('name', '')
+    return Product(url=url, name=name, partial=not name or None in fields.values(), **fields)
+
+
 @router.post('/api/product')
 async def product(link: ProductLink) -> Product:
-    match = re.fullmatch(r'https://(?:www\.)?divan\.ru(?::443)?(/product/[a-zA-Z0-9_-]{1,256})/?(?:[?#].*)?',
-                         link.url.strip())
-    if not match:
+    url = _card(link.url.strip())
+    if not url:
         raise HTTPException(422, INVALID)
-    path = match[1]
     try:
         async with asyncio.timeout(TIMEOUT):
-            page = await asyncio.to_thread(_fetch, path)
-        return _parse(page, 'https://www.divan.ru' + path)
+            return await asyncio.to_thread(_load, url)
     except TimeoutError as exc:
         raise HTTPException(504, {'message': 'Магазин не ответил вовремя.'}) from exc
     except (HTTPError, OSError, ValueError, RecursionError) as exc:

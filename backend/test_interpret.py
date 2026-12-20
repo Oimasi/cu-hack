@@ -13,6 +13,7 @@ from interpret import Description, extract
 
 @pytest.fixture(autouse=True)
 def reset_calls(monkeypatch):
+    monkeypatch.setenv('METRAZH_PROVIDER', 'dslab')
     monkeypatch.setattr(interpret, '_calls', interpret.deque())
 
 

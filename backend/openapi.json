@@ -90,7 +90,7 @@
             "items": {
               "$ref": "#/components/schemas/Wall"
             },
-            "maxItems": 3,
+            "maxItems": 12,
             "title": "Walls",
             "type": "array"
           },
@@ -130,6 +130,21 @@
           "wishes"
         ],
         "title": "Apartment",
+        "type": "object"
+      },
+      "Appearance": {
+        "additionalProperties": false,
+        "properties": {
+          "hex": {
+            "pattern": "^#[a-fA-F0-9]{6}$",
+            "title": "Hex",
+            "type": "string"
+          }
+        },
+        "required": [
+          "hex"
+        ],
+        "title": "Appearance",
         "type": "object"
       },
       "BasePlan": {
@@ -531,6 +546,20 @@
         "title": "Item",
         "type": "object"
       },
+      "Link": {
+        "additionalProperties": false,
+        "properties": {
+          "token": {
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "Link",
+        "type": "object"
+      },
       "Message": {
         "additionalProperties": false,
         "properties": {
@@ -651,6 +680,23 @@
         "title": "Partition",
         "type": "object"
       },
+      "Plan": {
+        "additionalProperties": false,
+        "properties": {
+          "a": {
+            "$ref": "#/components/schemas/Apartment"
+          },
+          "result": {
+            "$ref": "#/components/schemas/Result"
+          }
+        },
+        "required": [
+          "a",
+          "result"
+        ],
+        "title": "Plan",
+        "type": "object"
+      },
       "Post": {
         "additionalProperties": false,
         "properties": {
@@ -748,6 +794,10 @@
             "title": "Name",
             "type": "string"
           },
+          "partial": {
+            "title": "Partial",
+            "type": "boolean"
+          },
           "price": {
             "anyOf": [
               {
@@ -788,6 +838,7 @@
         },
         "required": [
           "url",
+          "partial",
           "name",
           "image",
           "width",
@@ -1083,6 +1134,79 @@
           "furniture"
         ],
         "title": "Selection",
+        "type": "object"
+      },
+      "ShareData": {
+        "additionalProperties": false,
+        "properties": {
+          "appearances": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Appearance"
+            },
+            "maxProperties": 28,
+            "propertyNames": {
+              "maxLength": 500,
+              "minLength": 1
+            },
+            "title": "Appearances",
+            "type": "object"
+          },
+          "original": {
+            "$ref": "#/components/schemas/Plan"
+          },
+          "version": {
+            "const": 1,
+            "title": "Version",
+            "type": "integer"
+          },
+          "wallColor": {
+            "anyOf": [
+              {
+                "pattern": "^#[a-fA-F0-9]{6}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wallcolor"
+          },
+          "work": {
+            "$ref": "#/components/schemas/Plan"
+          }
+        },
+        "required": [
+          "version",
+          "original",
+          "work",
+          "appearances"
+        ],
+        "title": "ShareData",
+        "type": "object"
+      },
+      "Snapshot": {
+        "additionalProperties": false,
+        "properties": {
+          "comment": {
+            "maxLength": 500,
+            "title": "Comment",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/ShareData"
+          },
+          "title": {
+            "maxLength": 100,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "comment",
+          "data"
+        ],
+        "title": "Snapshot",
         "type": "object"
       },
       "Solution": {
@@ -1786,6 +1910,83 @@
         "summary": "Product"
       }
     },
+    "/api/shares": {
+      "post": {
+        "operationId": "create_share_api_shares_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Snapshot"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Link"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Share"
+      }
+    },
+    "/api/shares/{token}": {
+      "get": {
+        "operationId": "read_share_api_shares__token__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Snapshot"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Share"
+      }
+    },
     "/api/solve": {
       "post": {
         "description": "Расставить мебель в одной квартире с ремонтом и без него.",
@@ -1828,6 +2029,18 @@
     "/api/solve/stream": {
       "post": {
         "operationId": "solve_stream_api_solve_stream_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "flexible",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Flexible",
+              "type": "boolean"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -1867,6 +2080,18 @@
       "post": {
         "description": "Проверить план после ручного редактирования.",
         "operationId": "check_api_validate_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "flexible",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Flexible",
+              "type": "boolean"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {

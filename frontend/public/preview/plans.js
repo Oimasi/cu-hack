@@ -1,4 +1,5 @@
 const ink='#283331', linen='#fffaf1'
+export const isLamp=name=>/светильник|ламп[аыуеой]|торшер|ночник|lamp/i.test(name)
 export function meetingKind(name){
  const meeting=/конферен|переговор|совещан|митинг|conference|meeting/i.test(name)
  if(/кресл|стул|стуль|chair/i.test(name))return meeting||/офис|компьютер|рабоч|office/i.test(name)?'officeChair':null
@@ -14,6 +15,15 @@ function item(a,{id,x,y,angle},index,bad,chosen,after,finish){
  const [bw,bh]=({S:[90,200],B:[160,200],A:[80,80],C:[200,90],T:[140,80],D:[Math.max(120,w),60],P:[150,70],R:[90,40],K:[100,50]})[kind]||[Math.max(30,w),Math.max(30,h)]
  function draw(w,h){
  const tint=finish?.hex,wood=tint||'#d8b792'
+ if(isLamp(name)){
+  const radius=Math.min(18,w/2,h/2)
+  return `<g transform="translate(${w/2} ${h/2}) scale(${radius/18})" stroke="#97652e">
+   <circle r="28" fill="#ffce5b36" stroke="none"/>
+   <circle r="18" fill="${tint||'#ffda8b'}"/>
+   ${repeat(16,i=>line('M0 12V17','#fff5d5',1.2,`transform="rotate(${i*22.5})"`))}
+   <circle r="12" fill="#fff1bb"/><circle r="6" fill="#fffefa" stroke="#e7af45"/>
+  </g>`
+ }
  let s=rect(2,2,w-4,h-4,wood,4)
  switch(kind){
  case 'booth':

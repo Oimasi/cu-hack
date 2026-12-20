@@ -8,7 +8,8 @@ async function post(path,data,signal){
  return response
 }
 export async function solve(a,signal,event,endpoint='solve'){
- const res=await post(endpoint+'/stream',a,signal)
+ const custom=endpoint==='custom'
+ const res=await post(custom?'solve/stream?flexible=true':endpoint+'/stream',a,signal)
  let buffer=''
  for await(const part of res.body.pipeThrough(new TextDecoderStream())){
   const lines=(buffer+part).split('\n');buffer=lines.pop()
@@ -17,7 +18,7 @@ export async function solve(a,signal,event,endpoint='solve'){
    const msg=JSON.parse(line)
     if(msg.type==='error')throw Object.assign(Error(detail(msg.detail)),{code:msg.detail?.code})
    if(msg.type==='done'){
-    if(!msg.data?.result?.id||msg.data.result.id!==(endpoint==='solve'?a.id:msg.data.apartment?.id)||!msg.data.reports||!msg.data.result.base||!msg.data.result.remodel)throw Error('Неполный ответ сервера')
+    if(!msg.data?.result?.id||msg.data.result.id!==(custom||endpoint==='solve'?a.id:msg.data.apartment?.id)||!msg.data.reports||!msg.data.result.base||!msg.data.result.remodel)throw Error('Неполный ответ сервера')
     return msg.data
    }
    event(msg)
@@ -26,5 +27,5 @@ export async function solve(a,signal,event,endpoint='solve'){
  throw Error('Расчёт прерван до получения результата')
 }
 export async function validate(apartment,variant,plan,signal){
- return (await post('validate',{apartment,variant,plan},signal)).json()
+ return (await post('validate?flexible=true',{apartment,variant,plan},signal)).json()
 }

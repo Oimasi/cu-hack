@@ -143,11 +143,15 @@ output{width:24px;text-align:center;font-variant-numeric:tabular-nums}
 .viewer img{max-width:94vw;max-height:90dvh;object-fit:contain}
 .viewer button{right:16px;top:16px;width:42px;height:42px;font-size:28px}
 
-.business,.tools kbd{display:none!important}
+.tools kbd{display:none!important}
+.business{justify-content:center;flex-wrap:wrap;margin:6px 0 0}
+.business button{flex:none;padding-inline:8px;background:none;border:0}
 .work>p{display:none!important}
 .work h1{margin-bottom:28px}
 /* Главная: одно поле и одна главная кнопка; полезное — аккуратным рядом внизу */
-.work>p,.tabs{display:none!important}
+.work>p,.tabs button[aria-pressed=true]{display:none!important}
+.tabs{background:none;padding:0;margin:0;box-shadow:none}
+.tabs button{font-size:14px;min-height:40px}
 .work h1{margin-bottom:26px}
 .actions{margin-top:16px;gap:8px;flex-wrap:wrap;justify-content:center}
 .actions button{flex:1 1 0;min-height:46px;padding:0 12px;border:1px solid #d9e2dc;background:white;color:var(--accent);border-radius:999px!important;font-size:14px;font-weight:600;white-space:nowrap;justify-content:center;gap:7px}

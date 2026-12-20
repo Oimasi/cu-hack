@@ -17,29 +17,39 @@ function valid(plan,report,apartment,variant){
   apartment.furniture.every(f=>!f.required||!ids.has(f.id))
 }
 
-function catalog(a,next,plan,resized){
+function catalog(a,next,plan,resized,removed){
  const list=next.furniture,old=new Map(a.furniture.map(f=>[f.id,f]))
- if(next.id!==a.id||!Array.isArray(list)||list.length>14||list.length<old.size||
+ if(next.id!==a.id||!Array.isArray(list)||list.length>14||
     new Set(list.map(f=>f?.id)).size!==list.length||!Array.isArray(plan?.items))return null
  const text=s=>typeof s==='string'&&s.trim()&&s.length<=500
- const added=[]
+ const furniture=[]
+ let changed=list.length!==old.size
  for(const f of list){
-  if(!text(f?.id)||!text(f.name)||!Array.isArray(f.size)||f.size.length!==2||
+  if(!text(f?.id)||!text(f.name)||typeof f.required!=='boolean'||!Array.isArray(f.size)||f.size.length!==2||
      !f.size.every(n=>Number.isInteger(n)&&n>0&&n<=10000&&n%10===0))return null
   const prev=old.get(f.id)
-  if(prev){
-   if(prev.name!==f.name||prev.required!==f.required)return null
-   if(String(prev.size)!==String(f.size)){
-    if(!plan.items.some(i=>i?.id===f.id))return null
-    resized.set(f.id,f.size)
-   }
-   old.delete(f.id)
-  }else{
-   if(f.required!==false||!plan.items.some(i=>i?.id===f.id))return null
-   added.push({id:f.id,name:f.name,size:f.size,required:false})
+  if(!prev||prev.name!==f.name||String(prev.size)!==String(f.size)){
+   if(!plan.items.some(i=>i?.id===f.id))return null
+   if(prev&&prev.name!==f.name)removed.add(f.id)
+   else if(prev)resized.set(f.id,f.size)
+   changed=true
   }
+  if(prev?.required!==f.required)changed=true
+  old.delete(f.id)
+  furniture.push({id:f.id,name:f.name,size:f.size,required:f.required})
  }
- return old.size?null:{...a,furniture:[...a.furniture.map(f=>resized.has(f.id)?{...f,size:resized.get(f.id)}:f),...added]}
+ for(const id of old.keys())removed.add(id)
+ if(!Array.isArray(next.wishes)||next.wishes.length>8)return null
+ const ids=new Set(furniture.map(f=>f.id)),seen=new Set(),wishes=[]
+ for(const w of next.wishes){
+  if(!text(w?.id)||seen.has(w.id)||!['near_window','same_room','separate','exclusive_room'].includes(w.type)||
+     !Array.isArray(w.items)||!w.items.length||new Set(w.items).size!==w.items.length||
+     !w.items.every(id=>ids.has(id)))return null
+  if(w.type!=='exclusive_room'&&w.items.length!==(w.type==='near_window'?1:2))return null
+  seen.add(w.id)
+  wishes.push({id:w.id,type:w.type,items:w.items})
+ }
+ return changed||JSON.stringify(wishes)!==JSON.stringify(a.wishes)?{...a,furniture,wishes}:a
 }
 
 export function setupCommand({phone,message,editing,changeVariant,applied}){
@@ -127,7 +137,8 @@ export function setupCommand({phone,message,editing,changeVariant,applied}){
     if(estimate||data.message.trim().endsWith('?'))remember(data.message)
     d.message=data.message;return
    }
-   const resized=new Map(),a=apartment==null?work.a:catalog(work.a,apartment,plan,resized)
+   const resized=new Map(),removed=new Set()
+   const a=apartment==null?work.a:catalog(work.a,apartment,plan,resized,removed)
    if(!a||estimate||(!plan&&commands.length)||(plan!==null&&!valid(plan,report,a,variant)))throw invalid
    const previous=work.result[variant],before=previous.items,after=plan?.items??before
    const byId=new Map(after.map(i=>[i.id,i])),old=new Map(before.map(i=>[i.id,i]))
@@ -138,17 +149,19 @@ export function setupCommand({phone,message,editing,changeVariant,applied}){
     palette.set(id,hex.toUpperCase())
    }
    for(const [id,hex] of palette){
-    const current=id===null?work.wallColor??'#f1ece2':work.appearances?.[id]?.hex
+    const current=id===null?work.wallColor??'#f1ece2':removed.has(id)?null:work.appearances?.[id]?.hex
     if(current?.toUpperCase()!==hex)d.swatches.push({id,hex})
    }
    const added=after.filter(i=>!old.has(i.id)).length
-   const changed=added||resized.size||before.some(i=>{
+   const changed=a!==work.a||added||before.some(i=>{
     const next=byId.get(i.id)
     return !next||i.x!==next.x||i.y!==next.y||i.angle!==next.angle
    })||plan&&variant==='remodel'&&['add','remove'].some(k=>JSON.stringify(plan[k])!==JSON.stringify(previous[k]))
    if(!changed&&!d.swatches.length){d.message='Без изменений';return}
    // История ручных перемещений на телефоне хранит индексы, а не id.
    if(changed){
+    for(const i of before)if(!byId.has(i.id))removed.add(i.id)
+    for(const id of removed)delete work.appearances?.[id]
     if(before.every(i=>byId.has(i.id)))plan.items=[...before.map(i=>byId.get(i.id)),...after.filter(i=>!old.has(i.id))]
     else{
      j.work={...work}
@@ -161,7 +174,7 @@ export function setupCommand({phone,message,editing,changeVariant,applied}){
    }
    j.dirty=true
    remember(data.message)
-   d.message=added?'Мебель добавлена':changed?'Расстановка обновлена':'Цвет изменён'
+   d.message=data.message
    const confirmation=d.message
    setTimeout(()=>{if(d.message===confirmation&&!d.pending){d.message='';if(d===draft)paint()}},3000)
    applied(j,variant,d.swatches,resized)
