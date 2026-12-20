@@ -101,6 +101,26 @@ h1, h2, h3 { font-family: var(--font-display); font-weight: 600; letter-spacing:
 .scene-tag--room { font-family: var(--font-display); font-weight: 500; pointer-events: auto; cursor: pointer; transition: background .15s, color .15s; }
 .scene-tag--room:hover { background: var(--ink); color: var(--board); }
 
+@media (max-width: 1100px) {
+  #app button, #app .btn { min-height: 40px; }
+  button, .btn--icon { min-width: 40px; }
+  .cmd .field { text-overflow: ellipsis; }
+  .scene-tag--room::before { content: ''; position: absolute; inset: -9px 0; }
+  .cmd .feedback .chip, .builder .understood .chip {
+    white-space: normal; overflow-wrap: anywhere; min-width: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .start .entry-head .seg button { padding-inline: 5px; font-size: 13px; }
+  .start .builder fieldset, .start .builder .form { min-width: 0; }
+  .start .builder .preview { padding-top: 54px; aspect-ratio: auto; }
+  .start .builder .preview .plan { height: auto; }
+  .start .builder .cname { flex-wrap: wrap; gap: 0 8px; }
+  .dlg .inner { grid-template-columns: minmax(0, 1fr); }
+  .dlg .link input { min-width: 0; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }

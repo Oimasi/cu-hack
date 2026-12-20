@@ -92,7 +92,9 @@ li { display: grid; }
 @media (max-width: 1100px) {
   .rail { flex-direction: row; align-items: center; }
   ul { display: flex; overflow-x: auto; gap: 6px; padding-bottom: 4px; scrollbar-width: thin; }
-  li { flex: none; width: 220px; }
+  li { flex: none; width: min(220px, 100%); }
+  .name, .status { white-space: normal; overflow-wrap: anywhere; }
+  .apt { gap: 6px; padding-inline: 6px; }
   .retry { margin-left: 8px; }
   .add { flex: none; }
 }

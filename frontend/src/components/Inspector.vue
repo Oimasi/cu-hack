@@ -362,8 +362,10 @@ h3.bad { color: var(--signal); }
 .num { width: 70px; }
 .req { font-size: 13px; display: flex; gap: 6px; align-items: center; color: var(--ink-2); }
 .ed li.wish { grid-template-columns: 1fr 1fr auto; }
-.ed li.wish select:nth-child(n + 3) { grid-column: 2; }
-.ed li.wish select:first-child { grid-row: span 2; align-self: start; }
+@media (min-width: 641px) {
+  .ed li.wish select:nth-child(n + 3) { grid-column: 2; }
+  .ed li.wish select:first-child { grid-row: span 2; align-self: start; }
+}
 .addrow { display: flex; gap: 8px; }
 
 .shop { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
@@ -377,4 +379,20 @@ h3.bad { color: var(--signal); }
 
 .foot { display: flex; gap: 8px; align-items: center; padding: 12px; border-top: 1.5px solid var(--line); flex-wrap: wrap; }
 .foot.dirty { background: var(--cobalt-soft); }
+
+@media (max-width: 1100px) {
+  .links a, .decor a, .req { display: inline-flex; align-items: center; min-height: 40px; min-width: 40px; }
+  .ed .input { min-height: 40px; }
+  .addrow .input { min-width: 0; }
+  .addrow button { flex: none; }
+}
+@media (max-width: 640px) {
+  .ed li { grid-template-columns: auto 1fr auto; }
+  .nm { grid-column: 1 / 3; }
+  .sz { grid-area: 2 / 1; }
+  .req { grid-area: 2 / 2 / 3 / -1; }
+  .ed li.wish { grid-template-columns: minmax(0, 1fr) auto; }
+  .wish select { grid-column: 1; min-width: 0; }
+  .ed .btn--icon { grid-area: 1 / -2; }
+}
 </style>

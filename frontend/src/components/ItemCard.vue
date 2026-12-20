@@ -135,10 +135,12 @@ svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width:
 .shop a:hover { text-decoration: underline; }
 p { margin: 8px 0 0; }
 .issue { padding: 8px; border-radius: var(--r-s); background: var(--signal-soft); color: var(--ink); }
+@media (max-width: 1100px) {
+  .shop a { display: flex; align-items: center; min-height: 40px; }
+}
 @media (max-width: 640px) {
   .item-card { inset: auto 0 0; width: 100%; max-height: 66dvh;
     padding: 16px 20px calc(16px + env(safe-area-inset-bottom)); border-radius: var(--r-l) var(--r-l) 0 0; }
-  .btn--small, .shop a { min-height: 40px; }
   .samples button { width: 44px; height: 44px; }
 }
 </style>
