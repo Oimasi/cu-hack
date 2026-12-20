@@ -460,6 +460,11 @@ try{const saved=localStorage.getItem('metrazh.session');if(saved&&!location.hash
  dlg.innerHTML=`<h2>Вернуться на главную?</h2><p>Текущий проект и правки на этой странице пропадут.</p><div><button class="primary" value="stay">Остаться</button><button value="save">Скачать и выйти</button><button value="leave">Просто выйти</button></div>`
  document.body.append(dlg)
  dlg.onclick=e=>{
+  if(e.target===dlg){
+   const {left,right,top,bottom}=dlg.getBoundingClientRect()
+   if(e.clientX<left||e.clientX>=right||e.clientY<top||e.clientY>=bottom)dlg.close()
+   return
+  }
   const v=e.target.closest('button')?.value;if(!v)return
   dlg.close()
   if(v==='save'&&!$('#save').disabled)downloadJSON()
