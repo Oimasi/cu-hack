@@ -83,6 +83,7 @@ export function mountStart({onFile,onDemo,onCreate}){
      </div>
      <div class="custom" hidden>
       <div class="dimensions">${['Ширина, м','Длина, м'].map((name,i)=>`<label>${name}<input required inputmode="decimal" pattern="(([2-9]|1[0-9])([,.][0-9]0?)?|20([,.]00?)?)" title="От 2 до 20 м с шагом 0,1 м" value="${i?'4,50':'6,00'}"></label>`).join('')}</div>
+      <a id="builder" href="/studio/#builder" hidden>Нарисовать план по сетке</a>
       <small id="explain"></small>
       <div class="list">${catalog.map(([name,w,h,n])=>`<div><span>${name}<small>${w} × ${h} см</small></span><button type="button" aria-label="Убрать: ${name}">−</button><output>${n}</output><button type="button" aria-label="Добавить: ${name}">+</button></div>`).join('')}</div>
      </div>
@@ -127,6 +128,15 @@ export function mountStart({onFile,onDemo,onCreate}){
   drawing.setAttribute('aria-label',`${a.name}, ${metres(w)} на ${metres(h)}`)
   drawing.innerHTML=plan(a,own?{}:result,!own&&after)
   const svg=$('.drawing svg')
+  if(own){
+   svg.querySelector('defs').insertAdjacentHTML('beforeend',`
+    <pattern id="room-grid" width="100" height="100" patternUnits="userSpaceOnUse">
+     <rect width="100" height="100" fill="#f8faf6"/>
+     <path d="${Array.from({length:9},(_,i)=>`M${(i+1)*10} 0v100M0 ${(i+1)*10}h100`).join('')}" stroke="#16574d" opacity=".14" vector-effect="non-scaling-stroke"/>
+     <path d="M0 100V0H100" fill="none" stroke="#16574d" opacity=".45" stroke-width="2" vector-effect="non-scaling-stroke"/>
+    </pattern>`)
+   svg.querySelector('polygon').setAttribute('fill','url(#room-grid)')
+  }
   svg.setAttribute('inert','')
   svg.classList.toggle('build',animate)
   all('.item').forEach((el,i)=>{el.removeAttribute('tabindex');el.style.setProperty('--i',i)})
@@ -174,7 +184,8 @@ export function mountStart({onFile,onDemo,onCreate}){
   all('.remove-photo').forEach(button=>button.disabled=sending)
   submit.disabled=sending||(mode==='text'?resizing||!!speech:!total)
   $('#privacy').hidden=mode!=='text'||(!photos.length&&!text.value.trim())
-  $('#explain').textContent=(mode==='room'?'Вход снизу, окно сверху.':'Размер комнаты подберём по мебели.')+` Выбрано: ${total} из 14.`
+  $('#builder').hidden=mode!=='room'
+  $('#explain').textContent=(mode==='room'?'Шаг сетки 10 см. Вход снизу, окно сверху.':'Размер комнаты подберём по мебели.')+` Выбрано: ${total} из 14.`
  }
  counts.forEach(o=>{
   o.previousElementSibling.onclick=()=>{o.value--;refresh()}

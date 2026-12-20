@@ -28,7 +28,7 @@ let flip = 0
 const heroTimer = window.setInterval(() => { heroVariant.value = ++flip % 2 ? 'remodel' : 'base' }, 4200)
 onBeforeUnmount(() => clearInterval(heroTimer))
 
-const mode = ref<'file' | 'words' | 'build'>('file')
+const mode = ref<'file' | 'words' | 'build'>(location.hash === '#builder' ? 'build' : 'file')
 const drawn = ref<Apartment | null>(null)
 const drag = ref(false)
 const fileInput = ref<HTMLInputElement>()
@@ -147,6 +147,7 @@ function escape(e: KeyboardEvent) {
   else if (current.value && !locked.value) back()
 }
 onMounted(() => {
+  if (mode.value === 'build') document.getElementById('builder')?.scrollIntoView()
   window.addEventListener('paste', pasteImage)
   window.addEventListener('keydown', escape)
 })
@@ -186,7 +187,7 @@ onBeforeUnmount(() => {
       </figure>
     </section>
 
-    <section class="entry" aria-labelledby="entry-title">
+    <section id="builder" class="entry" aria-labelledby="entry-title">
       <div class="entry-head">
         <h2 id="entry-title">С чего начнём</h2>
         <div class="seg" role="tablist" aria-label="Способ задать квартиру">
