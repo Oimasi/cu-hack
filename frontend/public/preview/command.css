@@ -1,0 +1,14 @@
+#command{padding:10px var(--pad);background:white;border-bottom:1px solid var(--line);color:var(--accent)}
+#command>div,#command>span{max-width:760px;margin:auto}
+#command>div{display:flex;align-items:center;gap:6px;border:1px solid #aac5be;border-radius:12px;padding:4px}
+#command input{flex:1;border:none;font-size:16px;font-weight:400;cursor:text;color:var(--ink);padding:8px}
+#command select{border:none;background:#eef4f1;padding-inline:8px}
+#command button{width:40px;height:40px;padding:0;line-height:1;font-size:22px}
+#command svg{vertical-align:middle}
+#command [aria-pressed=true]{background:#ffe9df;color:#a03923}
+#command span:not(:empty){display:block;font-size:14px;padding:7px 4px 0}
+@media(max-width:760px){
+ #command>div{display:grid;grid-template-columns:1fr auto auto;gap:4px}
+ #command select{grid-column:1/-1;width:100%;height:40px;font-size:16px}
+ #command button{width:44px}
+}

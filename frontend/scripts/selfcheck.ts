@@ -1,7 +1,7 @@
 // Самопроверка чистой логики фронта: npm run selfcheck
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { parseCommands } from '../src/commands.ts'
+import { interpretReply, parseCommands } from '../src/commands.ts'
 import { computeRooms, footprint, rotated, wallsFor } from '../src/geometry.ts'
 import { decodePlan, encodePlan } from '../src/share.ts'
 import type { Apartment, ApartmentResult, Batch, RemodelPlan } from '../src/types.ts'
@@ -35,6 +35,25 @@ assert.deepEqual([footprint(W, r).w, footprint(W, r).h], [150, 60])
 assert.equal(r.x % 10 + r.y % 10, 0)
 
 // Команды.
+for (const text of ['кровать в общую комнату блять поставь', 'поставь кровать в гостиную', 'в гостиную поставь B']) {
+  assert.equal(parseCommands(text, a01).actions.length, 0)
+}
+for (const text of ['поставь стол у окна', 'у окна D поставь']) {
+  assert.deepEqual(parseCommands(text, a01).actions, [{ type: 'addWish', wish: a01.wishes[0] }])
+}
+assert.equal(parseCommands('поставь диван в гостиную', a01).actions.length, 0)
+const reply = { commands: [], message: 'Куда поставить кровать?', plan: null, report: null }
+assert.throws(() => interpretReply(reply, a01, remodel), /Куда поставить кровать/)
+const report = { valid: true, wishes: [], violations: [] }
+const changed = { ...remodel, items: remodel.items.map(p => p.id === 'B' ? { ...p, x: 10 } : p) }
+const moved = interpretReply({ ...reply, plan: changed, report }, a01, remodel)
+assert.ok('items' in moved && moved.items === changed.items && moved.report === report)
+assert.throws(() => interpretReply({ ...reply, plan: { items: [] }, report }, a01, remodel))
+const normalized = interpretReply({ ...reply, commands: ['убери кресло', 'пересчитай'] }, a01, remodel)
+assert.ok('actions' in normalized)
+assert.deepEqual(normalized.actions.map(a => a.type), ['removeFurniture', 'recalc'])
+assert.throws(() => interpretReply({ ...reply, plan: remodel, report: { ...report, valid: false }, message: 'Нет прохода' }, a01, remodel), /Нет прохода/)
+assert.throws(() => interpretReply({ ...reply, commands: ['добавь диван', 'не знаю'] }, a01, remodel))
 let p = parseCommands('добавь диван, стол у окна', a01)
 assert.equal(p.actions[0].type, 'addFurniture')
 assert.equal(p.actions[1].type, 'addWish')

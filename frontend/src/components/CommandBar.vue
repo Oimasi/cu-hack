@@ -1,53 +1,59 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { COMMAND_HINTS, parseCommands, type Action } from '../commands'
-import type { Apartment } from '../types'
+import { COMMAND_HINTS } from '../commands'
 import VoiceButton from './VoiceButton.vue'
 
-const props = defineProps<{ apt: Apartment }>()
-const emit = defineEmits<{ run: [actions: Action[]] }>()
+const props = defineProps<{ execute: (text: string) => Promise<string[]> }>()
 
 const text = ref('')
 const focused = ref(false)
 function onOut(e: FocusEvent) { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) focused.value = false }
 const said = ref<string[]>([])
-const missed = ref<string[]>([])
-const voiceErr = ref('')
+const error = ref('')
+const busy = ref(false)
 let fade = 0
 
-function run(src = text.value) {
-  if (!src.trim()) return
-  const p = parseCommands(src, props.apt)
-  said.value = p.said
-  missed.value = p.missed
-  if (p.actions.length) emit('run', p.actions)
-  text.value = ''
+async function run(src = text.value) {
+  if (busy.value || !src.trim()) return
   clearTimeout(fade)
-  fade = window.setTimeout(() => { said.value = []; missed.value = [] }, 6000)
+  text.value = src
+  busy.value = true
+  said.value = []
+  error.value = ''
+  try {
+    said.value = await props.execute(src.trim())
+    if (text.value === src) text.value = ''
+    fade = window.setTimeout(() => { said.value = [] }, 6000)
+  } catch (e) {
+    error.value = e instanceof TypeError ? 'Нет связи с сервисом команд.' : e instanceof Error && e.name !== 'TimeoutError' ? e.message : 'Сервис команд не ответил вовремя.'
+  } finally {
+    busy.value = false
+  }
 }
 </script>
 
 <template>
   <div class="cmd" :class="{ focused }" @focusin="focused = true" @focusout="onOut">
-    <div v-if="said.length || missed.length || voiceErr" class="feedback" aria-live="polite">
-      <span v-for="s in said" :key="s" class="chip chip--live">{{ s }}</span>
-      <span v-for="m in missed" :key="m" class="chip chip--bad">Не понял: «{{ m }}»</span>
-      <span v-if="voiceErr" class="chip chip--bad">{{ voiceErr }}</span>
+    <div v-if="said.length || error || busy" class="feedback" aria-live="polite">
+      <span v-if="busy" class="chip chip--live">Разбираю команду…</span>
+      <span v-for="(s, i) in said" :key="i" class="chip chip--live">{{ s }}</span>
+      <span v-if="error" class="chip chip--bad">{{ error }}</span>
     </div>
     <form class="bar" @submit.prevent="run()">
-      <VoiceButton @text="t => (text = t)" @final="t => run(t)" @error="e => (voiceErr = e)" />
+      <VoiceButton :disabled="busy" @text="t => (text = t)" @final="t => text === t && run(t)" @error="e => (error = e)" />
       <input v-model="text" class="field" :placeholder="`Скажите или напишите, например «${COMMAND_HINTS[1]}»`"
              aria-label="Команда для планировки" enterkeyhint="send" />
-      <button class="btn btn--primary btn--small" :disabled="!text.trim()">Сделать</button>
+      <button class="btn btn--primary btn--small" :disabled="busy || !text.trim()">Сделать</button>
     </form>
     <div class="hints">
-      <button v-for="h in COMMAND_HINTS.slice(1)" :key="h" type="button" class="hint" @click="run(h)">{{ h }}</button>
+      <button v-for="h in COMMAND_HINTS.slice(1)" :key="h" type="button" class="hint" :disabled="busy" @click="run(h)">{{ h }}</button>
     </div>
   </div>
 </template>
 
 <style scoped>
-.cmd { display: grid; gap: 6px; pointer-events: none; }
+.cmd { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; pointer-events: none; }
+.feedback .chip { white-space: normal; overflow-wrap: anywhere; }
 .cmd > * { pointer-events: auto; }
 .feedback { display: flex; flex-wrap: wrap; gap: 6px; justify-self: start; }
 .bar {

@@ -5,6 +5,7 @@ import {mountStart} from './start.js'
 import {setupView} from './view.js'
 import {mobile} from './mobile.js'
 import {setupProduct} from './product.js'
+import {setupCommand} from './command.js'
 
 const $=s=>document.querySelector(s), variants=['base','remodel'], names=['Без перепланировки','Перепланировка']
 let jobs=[],active,controller,selected,zoom=100,drag,busy=false
@@ -215,6 +216,7 @@ function tools(){
  $('#hint').textContent=it?`${describe(active.work.a,it.id)} · ${it.x}, ${it.y} см · ${it.angle}°`:''
  phone.update(active,it)
  if(drag)return
+ command.update(active)
  const data=current()
  for(const input of document.querySelectorAll('.wall-color input')){
   input.disabled=!active?.work||!!active.live
@@ -318,6 +320,15 @@ for(const parent of [$('#panel'),$('.view-head')]){
   active.dirty=true;view.setWallColor(hex);progress();render()
  }
 }
+const command=setupCommand({phone,variants,names,message,
+ editing:()=>!!drag||!!document.querySelector('dialog[open]'),
+ changeVariant(v){phone.show(v);clearSelection()},
+ applied(j,v){
+  if(active!==j)return
+  if(selected?.v===v)selected=null
+  progress();render()
+ }
+})
 const home=mountStart({onFile:file=>start(file),onDemo:()=>start(),onCreate:(endpoint,body)=>start(null,endpoint,body)})
 const newProject=document.createElement('button')
 newProject.id='new-project'

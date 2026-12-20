@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import type { Action } from '../commands'
+import { requestCommand, type Action } from '../commands'
 import { bbox, computeRooms, fmtArea, planViewBox, rotated, totalArea, wallsFor, type Box } from '../geometry'
 import {
   download, exportResults, inputsChanged, moveItem, planOf, recalc, selected, state, toast,
@@ -203,6 +203,25 @@ onMounted(() => window.addEventListener('keydown', onKey))
 onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearTimeout(revealTimer) })
 
 // ---------- команды текстом и голосом ----------
+async function executeCommand(text: string) {
+  const s = st.value
+  if (!s) throw new Error('Сначала выберите квартиру.')
+  const v = variant.value
+  const plan = planOf(s, v)
+  const snapshot = JSON.stringify([s.apt, plan])
+  const result = await requestCommand(text, s.apt, v, plan)
+  if (st.value !== s || variant.value !== v || planOf(s, v) !== plan || JSON.stringify([s.apt, plan]) !== snapshot) {
+    throw new Error('План изменился. Повторите команду.')
+  }
+  if ('items' in result && plan) {
+    plan.items = result.items
+    s.edited = true
+    s.reports[v] = result.report
+    s.checkError[v] = ''
+  } else if ('actions' in result) runActions(result.actions)
+  return result.said
+}
+
 function runActions(actions: Action[]) {
   const s = st.value
   if (!s) return
@@ -216,9 +235,10 @@ function runActions(actions: Action[]) {
         inputs = true; break
       case 'resize': { const f = s.apt.furniture.find(x => x.id === a.id); if (f) { f.size = a.size; inputs = true } break }
       case 'required': { const f = s.apt.furniture.find(x => x.id === a.id); if (f) { f.required = a.value; inputs = true } break }
-      case 'addWish': if (s.apt.wishes.length < 8) { s.apt.wishes.push(a.wish); inputs = true } break
+      case 'addWish':
+        if (s.apt.wishes.some(w => w.id === a.wish.id)) break
+        s.apt.wishes.push(a.wish); inputs = true; break
       case 'removeWish': s.apt.wishes = s.apt.wishes.filter(w => w.id !== a.id); inputs = true; break
-      case 'rotate': sel.value = a.id; rotateSelected(); break
       case 'variant': setVariant(a.value); break
       case 'walk': startWalk(); break
       case 'tour': startTour(); break
@@ -393,7 +413,7 @@ function exportAll() {
                 <span class="sr-only">Собрать заново</span>
               </button>
             </div>
-            <CommandBar class="cmdbar" :apt="st.apt" @run="runActions" />
+            <CommandBar class="cmdbar" :execute="executeCommand" />
           </template>
           <WalkHud v-else-if="hud" v-bind="hud" :touch="touch"
                    @exit="exitMode" @resume="maq?.lockWalk()" @go="goFromLook"

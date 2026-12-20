@@ -1,5 +1,5 @@
 import { CATALOG, catalogFor, type CatalogItem } from './catalog.ts'
-import type { Apartment, Furniture, Wish } from './types'
+import type { Apartment, Furniture, Plan, Report, Variant, Wish } from './types'
 
 /**
  * Разбор коротких команд текстом или голосом. Без языковой модели: правила понятны и предсказуемы.
@@ -32,7 +32,8 @@ function sizeIn(text: string): [number, number] | null {
 function findItem(text: string, furniture: Furniture[], skip = new Set<string>()): Furniture | undefined {
   const t = text.toLowerCase()
   // по id: «D1», «w2»
-  const byId = furniture.find(f => !skip.has(f.id) && new RegExp(`(^|[^\\p{L}\\d])${f.id.toLowerCase()}([^\\p{L}\\d]|$)`, 'u').test(t))
+  const words = t.split(/\s+/)
+  const byId = furniture.find(f => !skip.has(f.id) && words.includes(f.id.toLowerCase()))
   if (byId) return byId
   const kind = catalogFor(t)
   const ordinal = /втор/.test(t) ? 1 : /трет/.test(t) ? 2 : 0
@@ -81,7 +82,19 @@ export function parseCommands(input: string, apt: Apartment): Parsed {
       out.actions.push({ type: 'walk' }); out.said.push('Прогулка по квартире')
     } else if (/экскурс|покажи квартиру|обзор|тур/.test(c)) {
       out.actions.push({ type: 'tour' }); out.said.push('Экскурсия')
-    } else if (/^(добав|постав|купи|нужн|хочу)/.test(c)) {
+    } else if (/гостиную|гостиной|общую\s+комнату|общей\s+комнате/.test(c)) {
+      // Перемещение требует готового плана от /api/command, это не добавление мебели.
+      out.missed.push(c)
+    } else if (/(у|к|возле|около|рядом с)\s+окн/.test(c)) {
+      const f = findItem(c, furniture)
+      if (!f) { out.missed.push(c); continue }
+      let wish = wishes.find(w => w.type === 'near_window' && w.items[0] === f.id)
+      if (!wish) {
+        wish = { id: wishId(wishes), type: 'near_window', items: [f.id] }
+        wishes.push(wish)
+      }
+      out.actions.push({ type: 'addWish', wish }); out.said.push(`Пожелание: ${f.name} у окна`)
+    } else if (/^(добав|купи|нужн|хочу)/.test(c)) {
       const count = /\bдве|два\b|\b2\b/.test(c) ? 2 : /\bтри\b|\b3\b/.test(c) ? 3 : 1
       const cat: CatalogItem | undefined = catalogFor(c)
       if (!cat) { out.missed.push(c); continue }
@@ -96,8 +109,8 @@ export function parseCommands(input: string, apt: Apartment): Parsed {
     } else if (/^(убер|удал|выкин|без\s)/.test(c)) {
       const f = findItem(c, furniture)
       if (/пожелан/.test(c)) {
-        const w = wishes.find(w => c.includes(w.id))
-        if (w) { out.actions.push({ type: 'removeWish', id: w.id }); out.said.push(`Убрать пожелание ${w.id}`) }
+        const w = wishes.find(w => c.split(/\s+/).includes(w.id.toLowerCase()))
+        if (w) { wishes.splice(wishes.indexOf(w), 1); out.actions.push({ type: 'removeWish', id: w.id }); out.said.push(`Убрать пожелание ${w.id}`) }
         else out.missed.push(c)
         continue
       }
@@ -108,12 +121,6 @@ export function parseCommands(input: string, apt: Apartment): Parsed {
       const f = findItem(c, furniture)
       if (!f) { out.missed.push(c); continue }
       out.actions.push({ type: 'rotate', id: f.id }); out.said.push(`Повернуть: ${f.name}`)
-    } else if (/(у|к|возле|около|рядом с)\s+окн/.test(c)) {
-      const f = findItem(c.replace(/(у|к|возле|около|рядом с)\s+окн[а-яё]*/, ''), furniture)
-      if (!f) { out.missed.push(c); continue }
-      const wish: Wish = { id: wishId(wishes), type: 'near_window', items: [f.id] }
-      wishes.push(wish)
-      out.actions.push({ type: 'addWish', wish }); out.said.push(`Пожелание: ${f.name} у окна`)
     } else if (/(одн[а-яё]*|один) в комнат|отдельн[а-яё]* комнат[а-яё]* (для|под)|без друг[а-яё]* мебел|только для/.test(c)) {
       const rest = c.replace(/(одн[а-яё]*|один) в комнат[а-яё]*|отдельн[а-яё]* комнат[а-яё]* (для|под)|без друг[а-яё]* мебел[а-яё]*|только для/g, ' ')
       const a = findItem(rest.split(/\s+(?:и|с|со)\s+/)[0], furniture)
@@ -164,3 +171,43 @@ export const COMMAND_HINTS = [
 ]
 
 export { CATALOG }
+
+interface CommandReply { commands: string[]; message: string; plan: Plan | null; report: Report | null }
+
+export function interpretReply(reply: CommandReply, apartment: Apartment, plan: Plan | null) {
+  if (!Array.isArray(reply?.commands) || !reply.commands.every(c => typeof c === 'string' && c.trim()) || typeof reply.message !== 'string') {
+    throw new Error('Сервер вернул непонятный ответ на команду.')
+  }
+  const { commands, message, report } = reply
+  if (reply.plan) {
+    const items = reply.plan.items
+    if (!plan || commands.length || !Array.isArray(items) || items.length !== plan.items.length ||
+        !plan.items.every(old => items.some(p => p?.id === old.id && Number.isInteger(p.x) && Number.isInteger(p.y) && [0, 90, 180, 270].includes(p.angle))) ||
+        !Array.isArray(report?.wishes) || !Array.isArray(report.violations)) throw new Error('Не удалось проверить полученную расстановку.')
+    if (report.valid !== true) throw new Error(report.violations[0]?.message || message || 'Расстановка нарушает правила.')
+    return { items, report, said: [message || 'Расстановка обновлена'] }
+  }
+  if (!commands.length) throw new Error(message || 'Уточните, что изменить в планировке.')
+  const parsed = parseCommands(commands.join('; '), apartment)
+  if (parsed.missed.length || !parsed.actions.length || parsed.actions.some(a => a.type === 'rotate')) {
+    throw new Error('Не удалось применить команду. Уточните предмет и действие.')
+  }
+  const ids = new Set(apartment.wishes.map(w => w.id))
+  for (const action of parsed.actions) {
+    if (action.type === 'removeWish') ids.delete(action.id)
+    if (action.type === 'addWish') ids.add(action.wish.id)
+    if (ids.size > 8) throw new Error('Уже есть 8 пожеланий. Сначала уберите одно.')
+  }
+  return parsed
+}
+
+export async function requestCommand(text: string, apartment: Apartment, variant: Variant, plan: Plan | null) {
+  if (text.length > 800) throw new Error('Сократите команду до 800 символов.')
+  const body = JSON.stringify(plan ? { text, apartment, variant, plan } : { text, apartment })
+  const response = await fetch('/api/command', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal: AbortSignal.timeout(30000),
+  })
+  const data = await response.json().catch(() => null)
+  if (!response.ok) throw new Error(typeof data?.detail?.message === 'string' ? data.detail.message : `Сервис команд недоступен (${response.status}).`)
+  return interpretReply(data, apartment, plan)
+}

@@ -6,6 +6,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from coordination import router as coordination_router
+from commands import Command, Reply, execute
 from geometry import validate
 from interpret import Clarification, Description, Interpretation, clarify, extract_with_warnings
 from models import Apartment, Check, Generated, Report, Selection, Solution
@@ -50,6 +51,16 @@ def generate(selection: Selection) -> Generated:
 def check(request: Check) -> Report:
     """Проверить план после ручного редактирования."""
     return Report(**validate(request.apartment.model_dump(), request.variant, request.plan.model_dump()))
+
+
+@app.post('/api/edit')
+def edit(source: Command) -> Reply:
+    return execute(source)
+
+
+@app.post('/api/command')
+def command(source: Command) -> Reply:
+    return execute(source, studio=True)
 
 
 @app.post('/api/clarify')
