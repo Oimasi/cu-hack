@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import {
-  bbox, computeRooms, fmtArea, fmtLen, footprint, outlineEdges, rotated, snap, solidParts, wallsFor,
+  bbox, computeRooms, fmtArea, fmtLen, footprint, outlineEdges, planViewBox, rotated, snap, solidParts, wallsFor, type Box,
 } from '../geometry'
 import { ROOM_TINTS } from '../scene'
 import type { Apartment, Placed, Plan, Variant } from '../types'
@@ -14,13 +14,17 @@ const props = withDefaults(defineProps<{
   selected?: string
   editable?: boolean
   compact?: boolean
+  colors?: Record<string, string>
+  viewBox?: Box
 }>(), { highlights: () => [], selected: '', editable: true, compact: false })
 
 const emit = defineEmits<{ move: [p: Placed]; select: [id: string] }>()
 
-const M = computed(() => (props.compact ? 20 : 90))
 const box = computed(() => bbox(props.apt.outline))
-const vb = computed(() => `${box.value.x - M.value} ${-(box.value.y + box.value.h) - M.value} ${box.value.w + M.value * 2} ${box.value.h + M.value * 2}`)
+const vb = computed(() => {
+  const { x, y, w, h } = props.viewBox ?? planViewBox(box.value, props.compact ? 20 : 90)
+  return `${x} ${y} ${w} ${h}`
+})
 // SVG рисуем в системе с Y вниз: y_svg = -y
 const pts = computed(() => props.apt.outline.map(([x, y]) => `${x},${-y}`).join(' '))
 const walls = computed(() => wallsFor(props.apt, props.variant, props.plan))
@@ -143,7 +147,8 @@ function key(e: KeyboardEvent, p: Placed) {
 
     <!-- мебель -->
     <g v-for="it in items" :key="it.p.id" class="item"
-       :class="{ bad: hl.has(it.p.id), sel: selected === it.p.id, editable }"
+       :class="{ bad: hl.has(it.p.id), sel: selected === it.p.id, editable, colored: colors?.[it.p.id] }"
+       :style="{ '--item-color': colors?.[it.p.id] }"
        :tabindex="editable && !compact ? 0 : -1" role="button"
        :aria-label="`${it.f.name}, ${it.fp.w} на ${it.fp.h} см`"
        @pointerdown.stop="down($event, it.p)" @keydown="key($event, it.p)">
@@ -215,15 +220,16 @@ function key(e: KeyboardEvent, p: Placed) {
 .added .wall-tag { fill: var(--cobalt); }
 .removed .wall-tag { fill: var(--signal); }
 
-.item-body { fill: var(--wood); stroke: #8a6a40; stroke-width: 1.5; transition: fill .2s; }
+.item-body { fill: var(--item-color, var(--wood)); stroke: #8a6a40; stroke-width: 1.5; transition: fill .2s; }
 .item.editable { cursor: grab; }
 .item.editable:active { cursor: grabbing; }
 .item-label { font: 500 calc(13px * var(--k)) var(--font-ui); fill: #3e2f1c; pointer-events: none; }
+.colored .item-label { fill: var(--ink); paint-order: stroke; stroke: var(--board); stroke-width: 2; stroke-linejoin: round; }
 .item.sel .item-body { stroke: var(--cobalt); stroke-width: 4; }
-.item.bad .item-body { fill: #f3b7ab; stroke: var(--signal); stroke-width: 4; animation: throb 1s ease-in-out infinite; }
+.item.bad .item-body { fill: var(--item-color, #f3b7ab); stroke: var(--signal); stroke-width: 4; animation: throb 1s ease-in-out infinite; }
 .item:focus-visible { outline: none; }
 .item:focus-visible .item-body { stroke: var(--cobalt); stroke-width: 5; stroke-dasharray: 6 4; }
-@keyframes throb { 50% { fill: #f7d3cb; } }
+@keyframes throb { 50% { fill: var(--item-color, #f7d3cb); stroke-width: 6; } }
 @media (prefers-reduced-motion: reduce) { .item.bad .item-body { animation: none; } }
 
 .room-area { font: 600 calc(19px * var(--k)) var(--font-display); fill: var(--ink); fill-opacity: .55; pointer-events: none; }

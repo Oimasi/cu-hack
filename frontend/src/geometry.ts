@@ -10,6 +10,14 @@ export function bbox(outline: Pt[]): Box {
   return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y }
 }
 
+/** Прямоугольник SVG в сантиметрах, ось Y направлена вниз. */
+export function planViewBox(box: Box, margin = 90): Box {
+  return {
+    x: box.x - margin, y: -box.y - box.h - margin,
+    w: box.w + 2 * margin, h: box.h + 2 * margin,
+  }
+}
+
 export function footprint(f: Furniture, p: Placed): Box {
   const turned = p.angle === 90 || p.angle === 270
   return { x: p.x, y: p.y, w: turned ? f.size[1] : f.size[0], h: turned ? f.size[0] : f.size[1] }

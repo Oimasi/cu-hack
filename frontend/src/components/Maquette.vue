@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import type { Box } from '../geometry'
 import { MaquetteScene, type ScenePlans, type WalkPose, type WalkState } from '../scene'
 import type { Apartment, Furniture, Placed, Variant } from '../types'
 
@@ -13,6 +14,8 @@ const props = withDefaults(defineProps<{
   fullWalls?: boolean
   editable?: boolean
   autoRotate?: boolean
+  topBox?: Box
+  colors?: Record<string, string>
 }>(), { buildKey: 0, highlights: () => [], selected: '', fullWalls: false, editable: true, autoRotate: false })
 
 const emit = defineEmits<{
@@ -31,9 +34,15 @@ function sceneApartment() { return { ...props.apt, furniture: [...props.apt.furn
 
 function load(assemble: boolean) {
   if (!scene) return
-  scene.setApartment(sceneApartment(), props.plans, props.variant, assemble)
+  scene.setApartment(sceneApartment(), props.plans, props.variant, assemble && !props.topBox)
+  if (props.topBox) scene.setTopView(true, props.topBox)
+  applyColors()
   lastAptId = props.apt.id
   lastBuild = props.buildKey
+}
+
+function applyColors() {
+  for (const [id, hex] of Object.entries(props.colors ?? {})) scene?.setItemColor(id, hex)
 }
 
 onMounted(() => {
@@ -67,12 +76,15 @@ watch(() => [props.plans, props.apt.furniture, props.apt.walls], () => {
   if (props.apt.id === lastAptId) scene?.updatePlans(props.plans, sceneApartment())
 }, { deep: true })
 watch(() => props.variant, v => scene?.setVariant(v))
+watch(() => props.topBox, box => scene?.setTopView(!!box, box))
+watch(() => props.colors, applyColors, { deep: true })
 watch(() => props.fullWalls, v => scene?.setWallMode(v))
 watch(() => props.editable, v => { if (scene) scene.editable = v })
 watch(() => props.autoRotate, v => scene?.setAutoRotate(v))
 watch(() => [props.highlights, props.selected] as const, ([h, s]) => scene?.setHighlights(h, s), { deep: true })
 
 defineExpose({
+  screenPos: (id: string) => scene?.screenPos(id) ?? null,
   snapshot: () => scene?.snapshot() ?? '',
   replay: () => load(true),
   startWalk: () => scene?.startWalk(),
