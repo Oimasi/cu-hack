@@ -235,3 +235,8 @@ header #display{margin-left:0}
  #panel #view3d{display:none!important}
  #wishes .pop,#help .pop,#display #panel{top:112px}
 }
+#panel #help{order:-3;border-bottom:1px solid var(--line);padding-bottom:6px;margin-bottom:6px}
+#panel #help summary{border:0;background:none;height:40px;width:100%;justify-content:flex-start;padding:0 10px;font-weight:500;font-size:14px;color:var(--ink)}
+#panel #help .pop{position:static;width:auto;border:0;box-shadow:none;padding:4px 10px;max-height:none}
+#panel #help summary::after{content:'＋';margin-left:auto}#panel #help[open] summary::after{content:'−'}
+#wishes summary{white-space:nowrap}

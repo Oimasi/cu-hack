@@ -142,3 +142,5 @@ output{width:24px;text-align:center;font-variant-numeric:tabular-nums}
 .viewer::backdrop{background:transparent}
 .viewer img{max-width:94vw;max-height:90dvh;object-fit:contain}
 .viewer button{right:16px;top:16px;width:42px;height:42px;font-size:28px}
+
+.business,.tools kbd{display:none!important}
