@@ -1,0 +1,58 @@
+"""Choose fronts after automatic placement, without moving any footprint."""
+
+def _space(edge, stride, walls, free, access_depth):
+    # Advance one ray per facade cell. A wall is indexed on its upper/right cell.
+    depth = access = total = 0
+    while edge:
+        if stride > 0:
+            edge = (edge << stride) & free & ~walls
+        else:
+            edge = ((edge & ~walls) >> -stride) & free
+        total += edge.bit_count()
+        depth += 1
+        if depth <= access_depth:
+            access = total
+    return access, total
+
+
+def orient(apt, plan):
+    # The solver can also call orient at the end of its search.
+    from solver import SIDE, STEP, _Floor, _role
+
+    if not plan.get('items'):
+        return plan.copy()
+    floor = _Floor(apt, plan)
+    catalog = {f['id']: f for f in apt['furniture']}
+    free = floor.floor
+    boxes = []
+    for item in plan['items']:
+        f = catalog[item['id']]
+        x, y = (item['x'] - floor.x0) // STEP, (item['y'] - floor.y0) // STEP
+        w, h = (n // STEP for n in f['size'])
+        if item['angle'] % 180:
+            w, h = h, w
+        free &= ~floor.box(x, y, w, h)
+        boxes.append((f, x, y, w, h))
+
+    items = []
+    vertical, horizontal = floor.solid
+    for item, (f, x, y, w, h) in zip(plan['items'], boxes):
+        result = item.copy()
+        items.append(result)
+        name = f['name'].casefold()
+        role = _role(f)
+        chair = role == 'chair' or 'стул' in name or 'chair' in name
+        if role == 'bed' or not (chair or role in ('sofa', 'desk', 'wardrobe', 'dining') or any(
+                stem in name for stem in ('стол', 'пианино', 'фортепиано', 'стеллаж', 'полк', 'комод',
+                                          'тумб', 'table', 'piano', 'shelf', 'dresser', 'cabinet'))):
+            continue
+        fronts = {
+            0: (floor.box(x, y+h-1, w, 1), floor.pitch, horizontal),
+            90: (floor.box(x, y, 1, h), -1, vertical),
+            180: (floor.box(x, y, w, 1), -floor.pitch, horizontal),
+            270: (floor.box(x+w-1, y, 1, h), 1, vertical),
+        }
+        step = 90 if chair and w == h else 180
+        angles = ((item['angle'] + delta) % 360 for delta in range(0, 360, step))
+        result['angle'] = max(angles, key=lambda a: _space(*fronts[a], free, SIDE))
+    return {**plan, 'items': items}

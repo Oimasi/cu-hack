@@ -9,12 +9,15 @@ from typing import NamedTuple
 STEP = 10
 SIDE = 6
 BEAM = 12
+FRONT_DEPTH = {'desk': 9, 'wardrobe': 8, 'sofa': SIDE}
 
 
 def _role(item):
     name = item['name'].casefold()
     for role, stems in [('bed', ('кроват', 'bed')), ('wardrobe', ('шкаф', 'wardrobe')),
-                        ('chair', ('кресл', 'armchair')), ('sofa', ('диван', 'sofa'))]:
+                        ('chair', ('кресл', 'armchair')), ('sofa', ('диван', 'sofa')),
+                        ('plant', ('растени', 'куст', 'цветок', 'пальм', 'фикус', 'plant', 'shrub')),
+                        ('dining', ('обеден', 'dining')), ('desk', ('письмен', 'рабочий стол', 'desk'))]:
         if any(stem in name for stem in stems):
             return role
     return ''
@@ -71,6 +74,7 @@ class _Candidate(NamedTuple):
     gates: tuple
     sight: tuple
     contact: int
+    clearance: int
 
 
 class _Floor:
@@ -111,6 +115,7 @@ class _Floor:
         self.gates = [(low, shift) for _, door in walls for low, _, shift in [self.landings(door)]]
         self.windows = [self.line(window) for window in apartment["windows"]]
         windows = self.edges(self.windows)
+        self.window_edges = windows
         self.daylight = windows[0] | (windows[0] >> 1) | windows[1] | (windows[1] >> p)
         self.blind = tuple(wall & ~opening for wall, opening in zip(self.contact, windows))
         self.lattice = sum(self.box(x, 0, 1, self.height) for x in range(0, width, 4)) & sum(
@@ -217,6 +222,16 @@ class _Floor:
             return None
         return cells
 
+    def strips(self, x, y, w, h, angle, depth, cells):
+        # Full-width floor strips, in front and behind at this rotation.
+        if angle:
+            boxes = ((x-depth, y, depth, h), (x+w, y, depth, h))
+        else:
+            boxes = ((x, y+h, w, depth), (x, y-depth, w, depth))
+        for a, b, u, v in boxes:
+            mask = self.box(a, b, u, v) if a >= 0 and b >= 0 and a+u <= self.width else 0
+            yield 0 if mask & ~cells else mask
+
     def candidates(self, size, wants_window, role, deadline):
         w, h = (n // STEP for n in size)
         p = self.pitch
@@ -231,6 +246,8 @@ class _Floor:
             touches = v, v >> w, f, f >> (h * p)
             edge = touches[0] | touches[1] | touches[2] | touches[3]
             near = self.window_mask(w, h) if wants_window else 0
+            if role == 'plant' and not wants_window:
+                near = _shift_union(_shift_union(self.daylight, w, 1), h, p)
             if role == 'bed':
                 vertical, horizontal = self.blind
                 if angle == 0:
@@ -270,30 +287,49 @@ class _Floor:
                             continue
                         bit = 1 << index
                         contact = sum(length for mask, length in zip(touches, (h, h, w, w)) if mask & bit)
-                        sight = tuple(self.sight(x, y, w, h)) if near & bit else ()
+                        sight = tuple(self.sight(x, y, w, h)) if wants_window and near & bit else ()
                         facing = angle
+                        clearance = 0
+                        if role == 'plant':
+                            contact += 30 * (self.box(x, y, w, h) & self.daylight).bit_count()
+                        if role in FRONT_DEPTH:
+                            depth = FRONT_DEPTH[role]
+                            clearance, other = self.strips(x, y, w, h, angle, depth, cells)
+                            if not (clearance or other) and depth > SIDE:
+                                clearance, other = self.strips(x, y, w, h, angle, SIDE, cells)
+                                contact -= 30
+                            if not clearance and other:
+                                facing += 180
+                                clearance = other
+                            if clearance:
+                                contact += 70
+                            # Side light avoids glare on a desk screen.
+                            if role == 'desk' and 0 in sight:
+                                ends = (self.box(x, y, w, 1) | self.box(x, y+h, w, 1) if angle else
+                                        self.box(x, y, 1, h) | self.box(x+w, y, 1, h))
+                                if ends & self.window_edges[angle // 90]:
+                                    contact += 25
+                        if role == 'dining' or (role == 'bed' and size[0] >= 140):
+                            axis = not angle if role == 'bed' else angle
+                            left, right = self.strips(x, y, w, h, axis, SIDE, cells)
+                            clearance = left | right
+                            if left and right:
+                                contact += 160 if role == 'bed' else 85
+                                if role == 'bed':
+                                    # Allow a 60 cm wardrobe plus 80 cm in front of it.
+                                    if angle:
+                                        walls = ((x+3, y-14, w-6, 1), (x+3, y+h+14, w-6, 1))
+                                    else:
+                                        walls = ((x-14, y+3, 1, h-6), (x+w+14, y+3, 1, h-6))
+                                    if any(0 <= a <= self.width and 0 <= b <= self.height and
+                                           not self.box(a, b, u, v) & ~self.blind[angle // 90] for a, b, u, v in walls):
+                                        contact += 20
                         if role == 'bed':
                             if front & bit:
                                 contact += 160
                             elif reverse & bit:
                                 facing += 180
                                 contact += 160
-                            # Prefer space for a 60 cm approach on both long sides.
-                            if size[0] >= 140:
-                                if angle == 0:
-                                    sides = ((x-SIDE, y, 1, h-SIDE+1), (x+w, y, 1, h-SIDE+1))
-                                else:
-                                    sides = ((x, y-SIDE, w-SIDE+1, 1), (x, y+h, w-SIDE+1, 1))
-                                if all(a >= 0 and b >= 0 and self.box(a, b, u, v) & access for a, b, u, v in sides):
-                                    contact += 55
-                                    # Reserve an extra 60 cm along a blind wall for storage.
-                                    if angle == 0:
-                                        walls = ((x-2*SIDE, y+3, 1, h-6), (x+w+2*SIDE, y+3, 1, h-6))
-                                    else:
-                                        walls = ((x+3, y-2*SIDE, w-6, 1), (x+3, y+h+2*SIDE, w-6, 1))
-                                    if any(0 <= a <= self.width and 0 <= b <= self.height and
-                                           not self.box(a, b, u, v) & ~self.blind[angle // 90] for a, b, u, v in walls):
-                                        contact += 5
                         if role == 'wardrobe':
                             backs = touches[:2] if angle else touches[2:]
                             if (backs[0] | backs[1]) & bit:
@@ -303,7 +339,7 @@ class _Floor:
                                 gap = max(a - x - w, x - u, b - y - h, y - v, 0)
                                 contact -= max(0, 7 - gap) * 24
                         yield _Candidate(x, y, facing, room, self.box(x, y, w, h),
-                                         blocked, access, gates, sight, contact)
+                                         blocked, access, gates, sight, contact, clearance)
 
     def reachable(self, free, chosen):
         reached = free & self.entry
@@ -358,7 +394,7 @@ def place(apartment: dict, variant: str, changes: dict, deadline: float, validat
     privacy = [0]
     for cells in floor.rooms:
         doors = sum(bool(cells & (gate | (gate << shift))) for gate, shift in floor.gates)
-        privacy.append(-80 * bool(cells & floor.entry) - 40 * max(0, doors - 1)
+        privacy.append(-160 * bool(cells & floor.entry) - 40 * max(0, doors - 1)
                        - 90 * (not cells & floor.daylight))
 
     def snapshot(state):
@@ -448,14 +484,13 @@ def place(apartment: dict, variant: str, changes: dict, deadline: float, validat
             # Reward using each room, but an armchair alone is not a functional zone.
             comfort = [state.rank[2]] * (len(floor.rooms) + 1)
             seats = []
-            bed_access = 0
-            if role == 'wardrobe':
-                for r, prev in zip(roles, state.chosen):
-                    if prev and r == 'bed':
-                        bed_access |= prev.access & state.free
+            clearance = 0
+            for prev in state.chosen:
+                if prev:
+                    clearance |= prev.clearance
             for room in range(1, len(comfort)):
                 here = {r for r, prev in zip(roles, state.chosen) if prev and prev.room == room}
-                if role != 'chair' and not here - {'chair'}:
+                if role not in ('chair', 'plant') and not here - {'chair', 'plant'}:
                     comfort[room] += 180
                 if role == 'bed':
                     comfort[room] += privacy[room]
@@ -486,8 +521,10 @@ def place(apartment: dict, variant: str, changes: dict, deadline: float, validat
                 if c.sight and any(not ray & state.occupied for ray in c.sight):
                     light += weight
                 quality = comfort[c.room] + c.contact
-                if bed_access and bed_access & c.blocked:
-                    quality -= 65
+                if clearance & c.occupied:
+                    quality -= 155
+                if c.clearance & state.occupied:
+                    quality -= 155
                 if seats:
                     quality += max((140 - abs(c.x - s.x) - abs(c.y - s.y)
                                     for s in seats if s.room == c.room), default=0)

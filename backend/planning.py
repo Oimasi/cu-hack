@@ -2,6 +2,8 @@ from math import ceil, sqrt
 from time import monotonic
 from uuid import uuid4
 
+from dense import recover
+from facing import orient
 from geometry import validate
 from layouts import proposals
 from models import Apartment, Selection
@@ -45,10 +47,16 @@ def best_plan(apt: dict, variant: str, emit=None):
         scores = []
         plan = place(apt, variant, changes, deadline if base else min(deadline, monotonic()+0.55),
                      validate, emit if best is None else None, scores.append)
+        report = None if 'reason' in plan else validate(apt, variant, plan)
+        if not report or (len(apt['furniture']) >= 8 and not all(w['met'] for w in report['wishes'])):
+            alternative = recover(apt, variant, changes, min(deadline, monotonic()+0.12), validate)
+            if alternative and len(alternative['items']) >= len(plan.get('items', [])):
+                plan = alternative
+                report = validate(apt, variant, plan)
+                scores = [(0, 0, -1_000_000)]
         if 'reason' in plan:
             reason = plan['reason']
             continue
-        report = validate(apt, variant, plan)
         if not report['valid']:
             reason = report['violations'][0]['message']
             continue
@@ -61,7 +69,9 @@ def best_plan(apt: dict, variant: str, emit=None):
             complete += 1
         if complete >= 3 or (complete and monotonic() - started > 0.65):
             break
-    return best[1:] if best else ({'reason': reason[:500]}, None)
+    if not best:
+        return {'reason': reason[:500]}, None
+    return orient(apt, best[1]), best[2]
 
 
 def solve_apartment(apartment: Apartment, emit=None) -> dict:
