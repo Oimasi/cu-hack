@@ -45,13 +45,21 @@ function progress(){
  jobs.forEach((j,i)=>{
   const b=$('nav').children[i],state=label(j),a=j.live?.a||j.work?.a||j.input
   b.title=[a.id,a.name].filter(Boolean).join(' · ')||'Новая квартира'
-  b.title+=' · '+state
+  if(state!=='Готово')b.title+=' · '+state
   b.setAttribute('aria-label',b.title)
   b.querySelector('span').textContent=j.endpoint?'Проект':a.id||'Проект'
   b.querySelector('small').textContent=a.name||''
   b.setAttribute('aria-busy',!!j.phase||(!j.work&&!j.error))
-  b.classList.toggle('failed',!!j.error||state==='Есть отказ')
-  b.setAttribute('aria-current',j===active)
+  if(j===active){
+   const trigger=$('#apartments summary')
+   trigger.querySelector('span').textContent=a.id||'Проект'
+   trigger.setAttribute('aria-label','Выбрать квартиру, '+b.title)
+   trigger.classList.toggle('warning',!!j.error||state==='Есть отказ')
+   trigger.setAttribute('aria-busy',b.getAttribute('aria-busy'))
+  }
+  b.classList.toggle('failed',!!j.error);b.classList.toggle('pending',!!j.phase);b.setAttribute('aria-current',j===active)
+  b.classList.toggle('waiting',!j.work&&!j.phase&&!j.error);b.classList.toggle('partial',state==='Есть отказ')
+  if(j.work&&!b.querySelector('svg'))b.insertAdjacentHTML('afterbegin',plan(j.work.a,{},false,true))
  })
  $('#error').innerHTML=active.error?`${esc(active.error)} <button id="retry" ${busy?'disabled':''}>Повторить</button>`:''
  if($('#retry'))$('#retry').onclick=()=>run([active],active.retry)
@@ -59,9 +67,6 @@ function progress(){
 function choose(j){
  $('main').classList.toggle('back',jobs.indexOf(j)<jobs.indexOf(active))
  active=j;selected=drag=null;scale(100);progress();render(true)
- const nav=$('#apartments'),chip=nav.children[jobs.indexOf(j)]
- if(chip.offsetLeft<nav.scrollLeft||chip.offsetLeft+chip.offsetWidth>nav.scrollLeft+nav.clientWidth)
-  nav.scrollLeft=chip.offsetLeft-(nav.clientWidth-chip.offsetWidth)/2
 }
 async function run(list,edited){
  const {signal}=controller;busy=true
@@ -363,7 +368,7 @@ const newProject=document.createElement('button')
 newProject.id='new-project'
 newProject.textContent='Новый проект'
 newProject.onclick=()=>home.show()
-$('header').append(newProject)
+$('#apartments').before(newProject)
 
 const menus=document.querySelectorAll('details.dropdown')
 function closeMenu(menu){
@@ -382,6 +387,6 @@ document.addEventListener('click',e=>{
  for(const menu of menus){
   if(!menu.open)continue
   if(!menu.contains(e.target))menu.open=false
-  else if(e.target.closest('#edit,#reset'))closeMenu(menu)
+  else if(e.target.closest('nav button,#edit,#reset'))closeMenu(menu)
  }
 },true)
