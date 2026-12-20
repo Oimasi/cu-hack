@@ -99,7 +99,6 @@ watch(view, () => {
   if (hud.value) exitMode()
   closeCard()
   placing.value = false
-  if (view.value === '2d') personAt.value = null
 })
 
 function slide(e: PointerEvent) {
@@ -233,16 +232,17 @@ function runActions(actions: Action[]) {
 
 // ---------- режимы 3D ----------
 async function ensure3d() {
-  if (view.value !== '3d') { view.value = '3d'; await nextTick(); await new Promise(r => setTimeout(r, 50)) }
+  if (view.value !== '3d') { view.value = '3d'; await nextTick() }
+  return maq.value?.ready
 }
 async function startWalk() {
-  await ensure3d()
+  if (!await ensure3d()) return
   userPicked = true
   hud.value = { mode: 'walk', ...idle, locked: false }
   maq.value?.startWalk()
 }
 async function startTour() {
-  await ensure3d()
+  if (!await ensure3d()) return
   hud.value = { mode: 'tour', ...idle }
   maq.value?.tour()
 }
@@ -338,20 +338,20 @@ function exportAll() {
       </div>
 
       <div ref="canvas" class="canvas" :class="view" @wheel="zoom">
+        <!-- Единая область жестов и выбора предметов по контуру для обеих половин. -->
+        <div v-if="topBox" class="drawing" @pointerdown.capture="gestureStart" @pointermove="gestureMove"
+             @pointerup="gestureEnd" @pointercancel="gestureEnd" @lostpointercapture="gestureEnd">
+          <PlanSvg :apt="st.apt" :plan="plans[variant]" :variant="variant" :view-box="topBox" :colors="colors"
+                   :highlights="highlights" :selected="sel" :editable="false"
+                   @select="id => { if (pointers.size === 1) tapped = id }" />
+        </div>
+        <Maquette v-show="view !== '2d'" ref="maq" :key="st.id" :apt="st.apt" :plans="plans" :variant="variant" :build-key="st.buildKey"
+                  :top-box="topBox" :colors="colors" :style="topBox ? { clipPath: 'inset(0 0 0 ' + split + '%)' } : undefined"
+                  :highlights="highlights" :selected="sel" :full-walls="fullWalls"
+                  @place-new="onPlaceNew" @walk-pose="pose = $event"
+                  @move="onMove" @select="selectItem" @walk="onWalk" @look="onLook"
+                  @tour-end="hud = null" @person="onPerson" />
         <template v-if="view !== '2d'">
-          <!-- Единая область жестов и выбора предметов по контуру для обеих половин. -->
-          <div v-if="topBox" class="drawing" @pointerdown.capture="gestureStart" @pointermove="gestureMove"
-               @pointerup="gestureEnd" @pointercancel="gestureEnd" @lostpointercapture="gestureEnd">
-            <PlanSvg :apt="st.apt" :plan="plans[variant]" :variant="variant" :view-box="topBox" :colors="colors"
-                     :highlights="highlights" :selected="sel" :editable="false"
-                     @select="id => { if (pointers.size === 1) tapped = id }" />
-          </div>
-          <Maquette ref="maq" :key="st.id" :apt="st.apt" :plans="plans" :variant="variant" :build-key="st.buildKey"
-                    :top-box="topBox" :colors="colors" :style="topBox ? { clipPath: 'inset(0 0 0 ' + split + '%)' } : undefined"
-                    :highlights="highlights" :selected="sel" :full-walls="fullWalls"
-                    @place-new="onPlaceNew" @walk-pose="pose = $event"
-                    @move="onMove" @select="selectItem" @walk="onWalk" @look="onLook"
-                    @tour-end="hud = null" @person="onPerson" />
           <template v-if="topBox">
             <button class="divider" role="slider" aria-label="Доля чертежа" aria-valuemin="0" aria-valuemax="100"
                     :aria-valuenow="Math.round(split)" :aria-valuetext="`Чертёж ${Math.round(split)}%, 3D ${100 - Math.round(split)}%`"
@@ -368,7 +368,7 @@ function exportAll() {
             <b>Не удалось рассчитать {{ st.id }}.</b> {{ st.error }}
           </div>
 
-          <template v-if="!hud && !topBox">
+          <template v-if="!hud && !topBox && maq?.ready">
             <div class="dock" role="toolbar" aria-label="Режимы просмотра">
               <button class="mode" @click="startTour" title="Камера сама проведёт по квартире">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18c3-7 6-10 8-10s5 3 8 10" /><circle cx="12" cy="8" r="2" /></svg>
@@ -540,17 +540,27 @@ function exportAll() {
   .insp { max-height: none; }
   .top { flex-wrap: wrap; gap: 8px 12px; }
   .batch { order: 3; flex-basis: 100%; }
+  .progress { flex: 1 1 auto; }
+  .mode { justify-content: center; }
+  .divider { width: 42px; }
+  .divider::before { inset-inline: 20px; }
+  .twin :deep(svg.plan) { touch-action: pan-y; }
+  .twin :deep(.item.editable) { touch-action: none; }
 }
 @media (max-width: 640px) {
   .ws { padding: 8px; gap: 10px; }
   .stage { height: 82svh; }
   .twin { grid-template-columns: 1fr; }
+  .canvas:not(.compare, :has(.hud)) .maquette { height: calc(100% - 64px); }
   .dock { top: auto; bottom: 122px; right: 50%; transform: translateX(50%); }
-  .mode span:not(.sr-only) { display: none; }
+  .mode span:not(.sr-only) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .mode { padding: 8px; }
   .rooms { max-width: calc(100% - 28px); }
   .acts .btn { padding: 0 10px; }
   .tools .seg button { padding-inline: 10px; }
-  .compare .errbox { right: 14px; }
+  .errbox { right: 14px; }
+  .batch { flex-wrap: wrap; gap: 4px 10px; }
+  .bname { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+  .progress { min-width: 48px; }
 }
 </style>

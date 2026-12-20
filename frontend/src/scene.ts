@@ -35,7 +35,6 @@ const COLORS = {
 // оттенки досок: дуб, светлый ясень, орех, беленый дуб
 const WOODS: [number, number, number][] = [[205, 168, 120], [222, 196, 156], [176, 132, 92], [214, 204, 186]]
 const RUGS = [['#c9cfc6', '#8c9a8a'], ['#d9c9b4', '#a97c50'], ['#c7cbd6', '#7f94b8']]
-export const ROOM_TINTS = ['#ead9bd', '#dfe4dd', '#e8dccb', '#dbe1e6', '#efe3cf', '#e3ddd6', '#e6e9d8', '#eadad2']
 
 type Tween = { start: number; dur: number; update: (k: number) => void; done?: () => void }
 const easeOut = (k: number) => 1 - Math.pow(1 - k, 3)
@@ -73,6 +72,7 @@ export class MaquetteScene {
   private roomLabels: CSS2DObject[] = []
   private tweens: Tween[] = []
   private raf = 0
+  private sized = false
   private resizeObs: ResizeObserver
   private apt: Apartment | null = null
   private plans: ScenePlans = { base: null, remodel: null }
@@ -163,8 +163,6 @@ export class MaquetteScene {
     this.resizeObs.observe(host)
     this.resize()
     this.bindPointer()
-    const loop = (t: number) => { this.raf = requestAnimationFrame(loop); this.tick(t) }
-    this.raf = requestAnimationFrame(loop)
   }
 
   // ---------- публичное API ----------
@@ -843,13 +841,28 @@ export class MaquetteScene {
     if (!this.topBox) this.labels.render(this.scene, this.camera)
   }
 
+  private loop = (t: number) => {
+    this.raf = requestAnimationFrame(this.loop)
+    this.tick(t)
+  }
+
   private resize() {
-    const rect = this.host.getBoundingClientRect()
-    const w = rect.width || 1, h = rect.height || 1
+    const { width: w, height: h } = this.host.getBoundingClientRect()
+    // v-show скрывает макет за двумя планами. Сохраняем камеру и буфер до возврата.
+    if (!w || !h) {
+      cancelAnimationFrame(this.raf)
+      this.raf = 0
+      this.placing = false
+      return
+    }
+    if (!this.raf) this.raf = requestAnimationFrame(this.loop)
     this.renderer.setSize(w, h)
     this.labels.setSize(w, h)
     this.camera.aspect = w / h
     this.camera.updateProjectionMatrix()
+    // Квартира могла открыться впервые в режиме двух планов.
+    if (!this.sized && this.apt) this.fitCamera(true)
+    this.sized = true
     if (this.topBox) this.setTopView(true, this.topBox)
   }
 
