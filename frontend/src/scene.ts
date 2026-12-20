@@ -450,11 +450,11 @@ export class MaquetteScene {
     const remodelWalls = wallsFor(apt, 'remodel', this.plans.remodel)
     for (const w of remodelWalls) {
       const g = new THREE.Group()
-      const color = w.status === 'added' ? COLORS.added : w.loadBearing ? COLORS.bearing : COLORS.partition
+      const color = w.status === 'added' ? 0xe4e9ff : w.loadBearing ? COLORS.bearing : COLORS.partition
       const m = new THREE.MeshStandardMaterial({
         color, roughness: 0.85, transparent: true,
         emissive: w.status === 'added' ? new THREE.Color(COLORS.added) : new THREE.Color(0),
-        emissiveIntensity: w.status === 'added' ? 0.25 : 0,
+        emissiveIntensity: w.status === 'added' ? 0.06 : 0,
       })
       const H = this.wallH
       const T = w.loadBearing ? INNER_T * 1.6 : INNER_T
@@ -471,6 +471,16 @@ export class MaquetteScene {
       }
       for (const s of solidParts(w.line, w.door)) addPiece(s, 0, H)
       if (w.door && H > 2.1) addPiece(w.door, 2.1, H)
+      // новая перегородка: кобальтовая кромка сверху — видно, что её ставим
+      if (w.status === 'added') {
+        for (const sp of solidParts(w.line, w.door)) {
+          const L = Math.hypot(sp[2] - sp[0], sp[3] - sp[1]) / 100
+          const vertical = sp[0] === sp[2]
+          const cap = new THREE.Mesh(new THREE.BoxGeometry(vertical ? T + 0.01 : L, 0.035, vertical ? L : T + 0.01), new THREE.MeshStandardMaterial({ color: COLORS.added, emissive: new THREE.Color(COLORS.added), emissiveIntensity: 0.35 }))
+          cap.position.set(this.wx((sp[0] + sp[2]) / 2), H - 0.017, this.wz((sp[1] + sp[3]) / 2))
+          g.add(cap)
+        }
+      }
       // штриховка несущей стены сверху
       if (w.loadBearing) {
         for (const s of solidParts(w.line, w.door)) {
