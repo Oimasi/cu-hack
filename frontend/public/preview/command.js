@@ -57,7 +57,6 @@ export function setupCommand({phone,variants,names,message,editing,changeVariant
  // Правка относится к плану, по которому кликнули последним; выбранный план мягко подсвечен.
  function target(){
   input.placeholder=matchMedia('(max-width:640px)').matches?'Что изменить? Напишите или скажите':select.value==='base'?'Что изменить без перепланировки? Например, «поставь стол у окна»':'Что изменить в перепланировке? Например, «поставь стол у окна»'
-  for(const a of document.querySelectorAll('article[data-v]'))a.classList.toggle('command-target',!form.hidden&&a.dataset.v===select.value)
  }
  document.querySelector('main').addEventListener('pointerdown',e=>{
   const v=e.target.closest('article[data-v]')?.dataset.v,opt=v&&select.querySelector(`[value=${v}]`)

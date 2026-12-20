@@ -240,3 +240,5 @@ header #display{margin-left:0}
 #panel #help .pop{position:static;width:auto;border:0;box-shadow:none;padding:4px 10px;max-height:none}
 #panel #help summary::after{content:'＋';margin-left:auto}#panel #help[open] summary::after{content:'−'}
 #wishes summary{white-space:nowrap}
+@media(min-width:641px){figure{height:clamp(340px,calc(100dvh - 235px),900px)}}
+main article h2,main article h2 b{color:var(--ink)!important}

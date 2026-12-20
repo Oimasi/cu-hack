@@ -22,13 +22,10 @@
 #command-hint{display:flex;flex-wrap:wrap;gap:6px 12px;width:auto!important;max-width:min(880px,100%)!important;background:#16302a;color:white;font-size:15px;line-height:1.45;padding:11px 16px;border-radius:16px;box-shadow:0 10px 28px #162c2438;overflow-wrap:anywhere}
 #command-hint.warning{background:#a03923}
 #command-hint span::before{content:'';display:inline-block;width:12px;height:12px;margin-right:5px;border:1px solid #fff6;border-radius:50%;background:var(--swatch);vertical-align:-2px}
-/* план, к которому относится правка */
-article.command-target figure{box-shadow:inset 0 0 0 2px #1f6f6333;border-radius:12px}
 @media(max-width:760px){
  #command{bottom:10px;padding-inline:10px}
  #command>div:first-child{min-height:58px;padding:6px 6px 6px 14px}
  #command .spark{display:none}
  #command input{font-size:16px}
  #command>div:first-child button{width:44px;height:44px}
- article.command-target figure{box-shadow:none}
 }

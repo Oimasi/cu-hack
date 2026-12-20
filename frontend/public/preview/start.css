@@ -144,3 +144,5 @@ output{width:24px;text-align:center;font-variant-numeric:tabular-nums}
 .viewer button{right:16px;top:16px;width:42px;height:42px;font-size:28px}
 
 .business,.tools kbd{display:none!important}
+.work>p,.board .legend{display:none!important}
+.work h1{margin-bottom:28px}
