@@ -1,0 +1,28 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Метраж · ИИ против алгоритма</title>
+<link rel="stylesheet" href="./style.css">
+<style>
+body{background:#f8f9f6;margin:0;padding:0 0 60px;display:block}
+div.top{padding:28px clamp(16px,4vw,48px) 8px}
+div.top h1{margin:0 0 6px;font-size:clamp(24px,3vw,34px);letter-spacing:-.5px}
+div.top p{margin:0;color:#54685f;max-width:70ch;line-height:1.5}
+section.apt{padding:18px clamp(16px,4vw,48px)}
+section.apt h2{margin:0 0 10px;font-size:18px}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.card{background:#fff;border:1px solid #dde6e0;border-radius:14px;padding:10px;display:grid;gap:6px;align-content:start}
+.card h3{margin:0;font-size:13px;color:#54685f;font-weight:600}
+.card.ai h3{color:#1f6f63}
+.card svg{width:100%;height:auto;max-height:300px}
+.card .none{padding:30px 10px;color:#8a4a1c;background:#fff4e8;border-radius:10px;font-size:14px;text-align:center}
+.tag{display:inline-block;font-size:11px;padding:2px 8px;border-radius:999px;background:#eef4f1;color:#1f6f63;margin-left:6px}
+@media(max-width:900px){.grid{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:520px){.grid{grid-template-columns:1fr}}
+</style>
+<div class="top"><h1>ИИ против алгоритма</h1><p>Шесть квартир из стартового набора. Первые два столбца — расстановка алгоритма (results.json), последние два — моя, составленная вручную и проверенная через /api/validate. Зелёные линии — новые перегородки, красные пунктиром — убираемые.</p></div>
+<div id="o"></div>
+<script type="module">
+import {plan} from './plans.js'
+const [b,alg,ai]=await Promise.all(['/docs/Metrazh_Start_Data/batch.json','/results.json','./compare-ai.json'].map(u=>fetch(u).then(r=>r.json())))
+const cell=(a,t,r,after,cls)=>{const x=r[after?'remodel':'base'];let s='';try{s=x.reason?`<div class="none">${x.reason}</div>`:plan(a,r,after,false,[],-1,{})}catch{s='<div class="none">не удалось нарисовать</div>'}return `<div class="card ${cls}"><h3>${t}</h3>${s}</div>`}
+document.querySelector('#o').innerHTML=b.apartments.map(a=>{const A=alg.results.find(r=>r.id===a.id),M=ai.results.find(r=>r.id===a.id)
+ return `<section class="apt"><h2>${a.id} · ${a.name}<span class="tag">${a.furniture.length} предметов</span></h2><div class="grid">${cell(a,'Алгоритм · без перепланировки',A,false,'')}${cell(a,'Алгоритм · с перепланировкой',A,true,'')}${cell(a,'ИИ · без перепланировки',M,false,'ai')}${cell(a,'ИИ · с перепланировкой',M,true,'ai')}</div></section>`}).join('')
+</script></html>
