@@ -1,4 +1,5 @@
 import json
+from math import hypot
 
 import pytest
 from fastapi.testclient import TestClient
@@ -15,6 +16,59 @@ def example():
                     furniture=[dict(id='B',name='Кровать',size=[160,200],required=True),
                                dict(id='S',name='Диван',size=[180,90],required=True)]),
                 plan=dict(items=[dict(id='B',x=80,y=300,angle=180),dict(id='S',x=700,y=0,angle=0)]))
+
+
+def edit(monkeypatch, body, **intent):
+    monkeypatch.setattr(interpret, '_request', lambda *a, **kw: intent)
+    return TestClient(app).post('/api/edit', json=body)
+
+
+def test_add(monkeypatch):
+    body = dict(example(), text='добавь ещё кровать и два стула')
+    data = edit(monkeypatch, body, action='add', items=[dict(item=1), dict(name='Стул', size=[60,60], count=2)]).json()
+    furniture = data['apartment']['furniture']
+    assert len(furniture) == 5 and not any(f['required'] for f in furniture[2:])
+    assert furniture[2]['size'] == [160,200] and furniture[2]['name'] == 'Кровать'
+    assert data['report']['valid'] and data['plan']['items'][:2] == body['plan']['items']
+    assert {p['id'] for p in data['plan']['items']} == {f['id'] for f in furniture}
+    other = dict(apartment=data['apartment'], variant='base', plan=body['plan'])
+    assert TestClient(app).post('/api/validate', json=other).json()['valid']
+
+
+def test_relocate(monkeypatch):
+    body = dict(example(), text='переставь кровать')
+    data = edit(monkeypatch, body, action='relocate', item=1).json()
+    bed, sofa = data['plan']['items']
+    assert bed['id'] == 'B' and sofa == body['plan']['items'][1] and data['report']['valid']
+    w, h = (200,160) if bed['angle'] % 180 else (160,200)
+    distance = hypot(bed['x']+w/2-160, bed['y']+h/2-400)
+    assert (bed['x'], bed['y']) != (80,300) and distance >= 60
+    assert f'{distance:.0f} см' in data['message'] and 'Без перепланировки' in data['message']
+
+
+def test_add_rearranges_only_if_needed(monkeypatch):
+    body = dict(example(), text='добавь ещё кровать')
+    body['apartment'].update(outline=[[0,0],[400,0],[400,260],[0,260]], walls=[], windows=[],
+                             furniture=[dict(id='B', name='Кровать', size=[200,200], required=True)])
+    body['plan']['items'] = [dict(id='B', x=100, y=60, angle=180)]
+    data = edit(monkeypatch, body, action='add', items=[dict(item=1)]).json()
+    assert data['report']['valid'] and sorted(p['x'] for p in data['plan']['items']) == [0,200]
+
+
+def test_edit_actions(monkeypatch):
+    body = example()
+    for item, key in [(None, None), (1, 'B')]:
+        data = edit(monkeypatch, body, action='color', item=item, hex='#11aa44').json()
+        assert data['color'] == dict(id=key, hex='#11AA44') and not data['plan']
+    assert edit(monkeypatch, body, action='estimate').json()['estimate'] is True
+    assert send(monkeypatch, body, 'estimate').status_code == 502
+    for intent in [dict(action='color', item=3, hex='#112233'), dict(action='color', item=None, hex='red'),
+                   dict(action='add', items=[dict(item=3)]), dict(action='estimate', item=1),
+                   dict(action='add', items=[dict(name='Стол', size=[35,80])])]:
+        assert edit(monkeypatch, body, **intent).status_code == 502
+    for item in [dict(item=1, count=13), dict(name='Шкаф', size=[1000,1000])]:
+        data = edit(monkeypatch, body, action='add', items=[item]).json()
+        assert not data['plan'] and not data['apartment'] and data['message']
 
 
 @pytest.mark.parametrize('path', ['/api/edit', '/api/command'])
@@ -50,6 +104,7 @@ def test_no_fake_redesign(monkeypatch):
     body['plan']['items'] = [dict(id='B', x=0, y=60, angle=180)]
     result = send(monkeypatch, body, 'redesign').json()
     assert not result['plan'] and not result['report'] and 'не изменён' in result['message']
+    assert not edit(monkeypatch, body, action='relocate', item=1).json()['plan']
 
 
 def test_common_room(monkeypatch):

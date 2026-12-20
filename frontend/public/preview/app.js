@@ -320,8 +320,8 @@ $('main').onpointerup=$('main').onpointercancel=$('main').onlostpointercapture=e
  else tools()
 }
 const product=setupProduct({onClose:clearSelection,onColor:hex=>applyFinish(hex),onReplace:p=>applyFinish(p.hex,p)})
-function applyFinish(hex,model){
- const data=active.work,{id}=data.result[selected.v].items[selected.i]
+function applyFinish(hex,model,id=active.work.result[selected.v].items[selected.i].id){
+ const data=active.work
  const finishes=data.appearances??=Object.create(null)
  finishes[id]={...finishes[id],hex}
  if(model){
@@ -354,17 +354,21 @@ const view=setupView(()=>active?.live?null:active?.work,{
   }catch(e){return message(e)}
  }
 })
+function applyWallColor(hex){
+ active.work.wallColor=hex
+ active.dirty=true;view.setWallColor(hex);progress();render()
+}
 for(const parent of [$('#panel'),$('.view-head')]){
  const label=document.createElement('label');label.className='wall-color'
  label.innerHTML='<input type="color" value="#283331" aria-label="Цвет стен">Стены'
  parent.append(label)
  label.firstChild.oninput=e=>{
   if(!active?.work||active.live)return
-  const hex=active.work.wallColor=e.target.value
-  active.dirty=true;view.setWallColor(hex);progress();render()
+  applyWallColor(e.target.value)
  }
 }
 const command=setupCommand({phone,variants,names,message,
+ applyColor(id,hex){if(id===null)applyWallColor(hex);else applyFinish(hex,null,id)},
  editing:()=>!!drag||!!document.querySelector('dialog[open]'),
  changeVariant(v){phone.show(v);clearSelection()},
  applied(j,v){

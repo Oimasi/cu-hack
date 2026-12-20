@@ -1,6 +1,3 @@
-import json
-from pathlib import Path
-
 from geometry import validate
 from planning import best_plan
 
@@ -28,8 +25,8 @@ def test_remodel_allows_rotation_and_skips_impossible_optional_items():
 
 
 def test_a04_remodel_can_remove_partition():
-    batch = Path(__file__).resolve().parents[1] / 'docs/Metrazh_Start_Data/batch.json'
-    apt = next(a for a in json.loads(batch.read_text(encoding='utf-8'))['apartments'] if a['id'] == 'A04')
+    apt = apartment([420, 80])
+    apt['walls'] = [dict(id='w1', line=[300, 0, 300, 400], door=[300, 120, 300, 210], load_bearing=False)]
     plan, report = best_plan(apt, 'remodel')
     assert report and validate(apt, 'remodel', plan)['valid'], plan
     assert 'w1' in plan['remove']

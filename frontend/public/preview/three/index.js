@@ -8,6 +8,7 @@
 import * as T from './three.min.js'
 import {meetingKind} from '../plans.js'
 import { createWalk } from './walk.js'
+import {furnish} from './furniture.js'
 
 const cream='#fff8e9', ink='#303b3c', walnut='#815237', clay='#c76e4d', sage='#55867e', brass='#daac6b:metal'
 const clamp=x=>Math.min(1,Math.max(0,x))
@@ -377,11 +378,23 @@ export function mount3D(container,apartment,plan,{onSelect,onMove,appearances={}
       }
     }
     const special=meetingKind(name)
-    if(special==='conference'){
+    const model=furnish(name,w,d,g,{box,round,group,mesh,ball,taper,plant,cushion,oak,cream,ink,brass,sage,clay,walnut})
+    if(model){
+      // Model coordinates follow the catalogue dimensions; the outer group owns placement.
+      model.userData.itemId=id
+    }else if(special==='conference'){
       const radius=Math.min(w,d)*.22,top='#fafaf7',long=w>=d
       b(top,0,74,0,w,radius*4,d,radius).scale.set(1,1/radius,1)
       for(const i of [-1,1]){
-        b('#adb4b7',long?i*w*.31:0,36,long?0:i*d*.31,long?8:w*.62,72,long?d*.62:8,3)
+        const x=long?i*w*.29:0,z=long?0:i*d*.29
+        b('#36484c:metal',x,2,z,long?23:w*.7,4,long?d*.7:23,2)
+        b('#adb4b7',x,38,z,long?16:w*.55,68,long?d*.55:16,6)
+        for(const s of [-1,1]){
+          const a=long?i*w*.28:s*w*.32,c=long?s*d*.32:i*d*.28
+          b('#395358',a,76.45,c,long?28:20,.8,long?20:28,.4)
+          b(cream,a,77,c,long?26:18,.4,long?18:26)
+          b(brass,a,77.7,c,long?16:1,1,long?1:16).rotation.y=.32
+        }
       }
       const length=Math.min(56,Math.max(w,d)*.3),depth=Math.min(12,Math.min(w,d)*.2)
       b('#586064',0,76.4,0,long?length:depth,1,long?depth:length,.5)
@@ -462,16 +475,25 @@ export function mount3D(container,apartment,plan,{onSelect,onMove,appearances={}
           .rotation.set(-1.13,s*.28,s*.26,'YXZ')
       }
     }else if(/журнальн.*стол/i.test(name)){
-      feet(39,9)
-      b(oak,0,40,0,w,14,d,7).scale.y=.3
-      b(oak,0,14,0,w-14,3,d-14,1)
+      const radius=Math.min(w,d)*.45
+      b(oak,0,40,0,w,2*radius,d,radius).scale.y=2/radius
+      for(const s of [-1,1]){
+        r(sage,s*w*.22,19,0,d*.25,36)
+        r(brass,s*w*.22,1,0,d*.24,2)
+        for(let i=0;i<16;i++)r('#47746d',s*w*.22+d*.245*Math.cos(i*.393),19,d*.245*Math.sin(i*.393),d*.036,36)
+      }
       b(sage,-w*.19,44,0,24,4,17,.8).rotation.y=.18
       b(cream,-w*.19,47,0,22,2,16,.6).rotation.y=-.06
       plant(g,w*.24,42,0)
     }else if(/стол/i.test(name)){
-      const dining=/обед|кухонный стол/i.test(name),steel='#413f3b:metal'
+      const dining=/обед|кухонный стол/i.test(name),steel='#413f3b:metal',bistro=dining&&(/двоих/i.test(name)||w<=90)
       const inset=Math.min(12,w*.09,d*.14)
-      for(const i of [-1,1]){
+      if(bistro){
+        const size=Math.min(w,d)
+        r(steel,0,2,0,size*.32,4);r(brass,0,4,0,size*.26,1)
+        mesh(g,taper,steel,0,38,0).scale.set(size*.15,68,size*.15)
+        r(brass,0,70,0,size*.16,4)
+      }else for(const i of [-1,1]){
         const x=i*(w/2-inset)
         for(const j of [-1,1]){
           const z=j*(d/2-inset)
@@ -483,15 +505,19 @@ export function mount3D(container,apartment,plan,{onSelect,onMove,appearances={}
         if(!dining)b(steel,x,2,0,4,4,d-2*inset+4,.8)
         b(dining?oak:steel,x,68,0,4,8,d-2*inset+3,.8)
       }
-      b(dining?oak:steel,0,68,d/2-inset,w-2*inset,7,4,.8)
+      if(!bistro)b(dining?oak:steel,0,68,d/2-inset,w-2*inset,7,4,.8)
       if(dining){
-        const radius=Math.min(w,d)*.12
+        const radius=Math.min(w,d)*(bistro?.49:.16)
+        b(walnut,0,72,0,w-4,2*radius,d-4,radius).scale.y=.9/radius
         b(oak,0,74,0,w,2*radius,d,radius).scale.y=2/radius
-        for(const i of (w<100?[0]:[-1,1]))for(const j of [-1,1]){
+        for(const i of (bistro?[0]:[-1,1]))for(const j of [-1,1]){
           const x=i*w*.28,z=j*d*.26,size=Math.min(13,w*.15,d*.19)
           r('#b89876',x,76.3,z,size*1.22,.5)
           r(cream,x,77.2,z,size,1.5);r('#e4dfd4',x,78,z,size*.75,.4)
           b(brass,x+size+2,76.9,z,1.3,1,18,.45)
+          b(brass,x-size-2,76.9,z,1.3,1,18,.45)
+          r('#b0c5c6:metal',x-size-5,81,z-j*10,3.3,10)
+          r('#465f67',x-size-5,86.1,z-j*10,2.7,.3)
           b('#708e83',x-2,78.6,z,7,1,17,.45).rotation.y=.16
         }
         const vase=mesh(g,ball,'#648083',0,85,0);vase.scale.set(8,10,8)
@@ -502,14 +528,30 @@ export function mount3D(container,apartment,plan,{onSelect,onMove,appearances={}
           leaf.scale.set(3,8,2);leaf.rotation.z=-i*.46
         }
       }else{
-        b(oak,0,74,0,w,4,d,1.6)
+        const computer=/компьютер/i.test(name)
+        b(computer?'#946747:wood':oak,0,74,0,w,4,d,1.6)
+        b(steel,0,71,0,w-4,2,d-4,1)
+        if(computer){
+          const x=w*.31
+          b(ink,x,34,0,24,57,44,2)
+          b(steel,x,4,0,21,5,39,1)
+          for(const y of [21,44]){
+            r('#76a8a4',x,y,-22,9,.8).rotation.x=Math.PI/2
+            r('#1a2429',x,y,-22.5,7.8,.6).rotation.x=Math.PI/2
+          }
+          for(let i=-3;i<=3;i++)b('#151f23',x+i*2.7,57,-22,.9,5,1)
+        }
         if(!maps.display){
           maps.display=surface('display')
           materials.set('display',new T.MeshBasicMaterial({map:maps.display}))
         }
         const count=w>200?2:1,space=w/count
+        if(count===2){
+          b('#77918f:linen',0,91,d*.44,w-8,34,4,2)
+          b(steel,0,36,0,5,72,d*.73,1)
+        }
         for(let i=0;i<count;i++){
-          const x=space*(i-(count-1)/2),back=d*.23,screen=Math.min(space*.5,55)
+          const x=space*(i-(count-1)/2),back=d*.23,screen=Math.min(space*.5,computer?70:55)
           b(steel,x,77,back,22,2,15,1)
           b(steel,x,87,back,5,20,4,1)
           b('#222b30',x,103,back-3,screen,screen*.59,3,1.4)
@@ -602,13 +644,13 @@ export function mount3D(container,apartment,plan,{onSelect,onMove,appearances={}
     }
     // Keep accessories and hardware independent from the finish of the item.
     const finishes=new Map()
-    for(const part of g.children){
+    for(const part of model?.children??g.children){
       const m=part.material
       const main=(special==='conference'&&m===material('#fafaf7'))||m.map===maps.wood||
         (m.map===maps.linen&&m!==material(fabric(cream))&&m!==material(fabric('#f3d9aa'))&&
           !(/кресло|диван/i.test(name)&&m===material(fabric(sage))))||
         (piano&&(m===material(ink)||m===material('#151f23')))||(potted&&m===material(clay))||
-        m===material('#eadcc8')
+        m===material('#eadcc8')||part.userData.finish
       if(!main)continue
       if(!finishes.has(m)){
         const paint=m.clone()
@@ -617,7 +659,7 @@ export function mount3D(container,apartment,plan,{onSelect,onMove,appearances={}
       }
       part.material=finishes.get(m).paint
     }
-    pieces.push({id,g,contact,rim,block,w,d,amount:0,tall:piano||/стеллаж|шкаф/i.test(name),strength:/стол/i.test(name)?.16:.38,finishes:[...finishes.values()],glow:0})
+    pieces.push({id,g,contact,rim,block,w,d,amount:0,tall:piano||/стеллаж|шкаф|холодильник|двухъярус/i.test(name),strength:/стол/i.test(name)?.16:.38,finishes:[...finishes.values()],glow:0})
   }
   const partitions=[]
   // Model clearance only: retain exact plan rectangles for callbacks and navigation.
