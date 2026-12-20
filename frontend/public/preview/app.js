@@ -9,6 +9,7 @@ import {setupCommand} from './command.js'
 import {updateEstimate} from './estimate.js'
 import {updateProposal} from './proposal.js'
 import {updateRedraw} from './redraw.js'
+import {reviewPlan} from './review-plan.js'
 
 const $=s=>document.querySelector(s), variants=['base','remodel'], names=['Без перепланировки','Перепланировка']
 let jobs=[],active,controller,selected,zoom=100,drag,busy=false
@@ -211,7 +212,9 @@ function render(enter=false){
   const summary=el.querySelector('.summary')
   summary.textContent=p?.reason||detail||''
   summary.classList.toggle('warning',!!summary.textContent)
+  if(active.endpoint==='interpret'&&!active.live&&p?.reason)return reviewPlan(fig,summary,a,i===1)
   if(three){
+   if(!fig.querySelector('.view-stage'))fig.innerHTML='<div class="view-stage"></div><div class="view-status" role="status"></div>'
    fig.hidden=!!p?.reason
    fig.classList.toggle('loading',!!active.live&&!p?.reason)
    return

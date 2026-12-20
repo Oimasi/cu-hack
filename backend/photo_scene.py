@@ -1,8 +1,13 @@
 """Translate observed wall relationships into plan coordinates before photo.preserve."""
 
+from geometry import validate
+
 SCENE_PROMPT = '''
 В корне "view":"plan" для плана сверху (включая фото чертежа): сохрани его оси, геометрию и позиции.
 Иначе "view":"perspective". Указания и размеры пользователя приоритетны. Только для перспективы:
+Не достраивай перегородки по невидимым границам, не принимай мебель за стены.
+В корне known_openings — список id стен с заданными пользователем проёмами и "entry" для заданного входа.
+Для оценочных проёмов оставь ширину 80–90 см и свободный прямой проход 60 см с обеих сторон.
 Совмести ракурсы по окнам, дверям и углам. Не дублируй предметы, исключи отражения и соседние комнаты.
 Только мебель на полу и явно запрошенные вещи. Без мелкого декора, торшеров, ковров, мониторов.
 Если оси не заданы, дальняя стена первого вида сверху, камера снизу. Оцени след на полу по известным
@@ -50,6 +55,81 @@ def snap_scene(obj, placements):
                 if type(value) in (int, float) and 0 <= value <= 2000:
                     p[key] = rounded(value)
     return changed
+
+
+def _nearby(line, opening):
+    axis = int(line[0] == line[2])
+    start, end = opening[axis::2]
+    for width in (80, 90):
+        for pos in range(line[axis], line[axis + 2] - width + 1, 10):
+            trial = opening.copy()
+            trial[axis::2] = [pos, pos + width]
+            cost = max(abs(pos - start), abs(pos + width - end))
+            yield (cost, abs(width - (end - start)), abs(pos - start)), trial
+
+
+def repair_openings(apartment, source, known):
+    apt = apartment.model_dump()
+
+    def errors():
+        return validate(apt, 'base', {'items': []}, partial=True)['violations']
+
+    issues = errors()
+    if not issues or not isinstance(known, list):
+        return []
+    request = ' '.join([source.text, *(f'{a.question} {a.answer}' for a in source.answers)]).casefold()
+    # Older responses have no provenance: don't guess which measured door was meant.
+    if not known and any(s in request for s in ('двер', 'проём', 'проем', 'вход', 'door', 'entry')):
+        return []
+
+    options = []
+    for i, wall in enumerate(apt['walls'], 1):
+        if wall['id'] not in known:
+            options.append((f'проём {i}', wall['line'], wall['door'], apartment.walls[i-1].door))
+    if 'entry' not in known and issues[0]['code'] in ('entry_unreachable', 'wall_opening'):
+        points = apt['outline']
+        for a, b in zip(points, points[1:] + points[:1]):
+            lo, hi = sorted((a, b))
+            if all(l <= v <= h for l, v, h in zip(lo * 2, apt['entry'], hi * 2)):
+                options.append(('вход', lo + hi, apt['entry'], apartment.entry))
+                break
+
+    changes = []
+    while issues and options:
+        code = issues[0]['code']
+        if code not in ('entry_unreachable', 'door_unreachable', 'wall_opening'):
+            return []
+        # A blocked upstream door can make every subsequent door unreachable.
+        trials = sorted((key, i, trial) for i, (_, line, door, _) in enumerate(options)
+                        for key, trial in _nearby(line, door) if trial != door)
+        for _, i, trial in trials:
+            label, line, door, original = options[i]
+            if door is apt['entry'] and any(max(trial[:2], w[:2]) < min(trial[2:], w[2:])
+                                            and (trial[0] == trial[2] == w[0] == w[2] or
+                                                 trial[1] == trial[3] == w[1] == w[3]) for w in apt['windows']):
+                continue
+            door[:] = trial
+            after = errors()
+            if not after or (after[0]['code'] == 'door_unreachable' and
+                             (code != 'door_unreachable' or len(after) < len(issues))):
+                changes.append(options.pop(i))
+                issues = after
+                break
+            door[:] = original
+        else:
+            return []
+    if issues:
+        return []
+
+    notes = []
+    for label, line, door, original in changes:
+        axis = int(line[0] == line[2])
+        a, b = original[axis::2]
+        c, d = door[axis::2]
+        notes.append(f'По фото уточнён {label} для прохода 60 см: по оси {"XY"[axis]} '
+                     f'{a}–{b} → {c}–{d} см, ширина {b-a} → {d-c} см.')
+        original[:] = door
+    return notes
 
 
 def omit_decor(apartment, source):

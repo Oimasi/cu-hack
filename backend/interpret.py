@@ -15,6 +15,7 @@ from pydantic import Field, model_validator
 
 from models import Apartment, Generated, Model
 from photo import PHOTO_PROMPT
+from photo_access import seat_access
 from photo_scene import SCENE_PROMPT, perspective
 from rooms import design
 
@@ -166,13 +167,17 @@ def extract_with_warnings(source: Description) -> Extraction:
         view = obj.pop('view', None) if source.image else None
         count = obj.pop('design_rooms', None)
         if view == 'perspective':
-            from photo_scene import omit_decor, snap_scene
+            from photo_scene import omit_decor, repair_openings, snap_scene
+            known = obj.pop('known_openings', [])
             rounded = snap_scene(obj, placements)
         apartment = Apartment(id=uuid4().hex, **obj)
         if view == 'perspective':
             omitted = omit_decor(apartment, source)
+            access_notes = seat_access(apartment, source)
             placements, notes = perspective(apartment, placements)
+            notes.extend(access_notes)
             notes.extend(omitted)
+            notes.extend(repair_openings(apartment, source, known))
             if rounded:
                 notes.append('Размеры и координаты округлены до 10 см.')
             warnings = warnings[:32 - len(notes)] + notes

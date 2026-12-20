@@ -1,6 +1,7 @@
 import pytest
 
 import interpret
+from geometry import validate
 from planning import solve_apartment
 
 
@@ -15,6 +16,39 @@ def extract(monkeypatch, placements, view='perspective', furniture=None, text=''
     monkeypatch.setattr(interpret, '_request', lambda *args, **kwargs: response)
     return interpret.extract_with_warnings(interpret.Description(image='data:image/jpeg;base64,/9j/', text=text,
                                                                answers=answers or []))
+
+
+def test_unreachable_photo_doors(monkeypatch):
+    walls = [dict(id=str(x), line=[x, 0, x, 400], door=[x, 100, x, 150], load_bearing=True)
+             for x in (350, 150)]
+    geometry = dict(walls=walls, entry=[20, 0, 110, 0])
+    def check(scene):
+        return validate(scene.apartment.model_dump(), 'base', {'items': []}, partial=True)
+
+    plan = extract(monkeypatch, [], 'plan', **geometry)
+    assert check(plan)['violations'][0]['message'] == 'Нет доступного прямого прохода 60 см через проём 1'
+    scene = extract(monkeypatch, [], text='Комната 500 на 400 см', **geometry)
+    assert check(scene)['valid']
+    assert scene.apartment.outline == plan.apartment.outline
+    for i, wall in enumerate(scene.apartment.walls, 1):
+        assert wall.line == walls[i-1]['line']
+        assert wall.door[3] - wall.door[1] == 80
+        assert any(f'проём {i}' in w and '50' in w and '80' in w for w in scene.warnings)
+    for kwargs in [dict(text='Ширина дверей 50 см'),
+                   dict(answers=[dict(id='d', question='Ширина проёма?', answer='50 см')])]:
+        assert extract(monkeypatch, [], **geometry, **kwargs).apartment.walls == plan.apartment.walls
+
+
+def test_shift_only_estimated_door_along_wall(monkeypatch):
+    outline = [[0, 0], [500, 0], [500, 100], [240, 100], [240, 400], [0, 400]]
+    walls = [dict(id='w', line=[200, 0, 200, 400], door=[200, 200, 200, 280], load_bearing=True)]
+    geometry = dict(outline=outline, entry=[20, 0, 110, 0], walls=walls)
+    scene = extract(monkeypatch, [], **geometry)
+    assert scene.apartment.walls[0].door == [200, 40, 200, 120]
+    assert any('200–280 → 40–120' in w for w in scene.warnings)
+    assert solve_apartment(scene.apartment)['reports']['base']['valid']
+    fixed = extract(monkeypatch, [], known_openings=['w'], **geometry)
+    assert fixed.apartment.walls[0].door == walls[0]['door']
 
 
 def test_office_photo(monkeypatch):
