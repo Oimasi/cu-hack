@@ -3,15 +3,20 @@ import {solve,validate} from './api.js'
 import {edit,types} from './editor.js'
 import {mountStart} from './start.js'
 import {setupView} from './view.js'
+import {mobile} from './mobile.js'
+import {setupProduct} from './product.js'
 
 const $=s=>document.querySelector(s), variants=['base','remodel'], names=['Без перепланировки','Перепланировка']
 let jobs=[],active,controller,selected,zoom=100,drag,busy=false
-const current=()=>active.live||active.work
+const current=()=>active?.live||active?.work
+const phone=mobile({move,finish:clearSelection,
+ undo(step){selected={v:step.v,i:step.i};Object.assign(active.work.result[step.v].items[step.i],step.pose);check(step.v)},
+ dirty:()=>jobs.some(j=>j.dirty),changed:()=>active?.dirty,dragging:()=>!!drag})
 const label=j=>j.error?'Ошибка':j.phase||(!j.work?'В очереди':variants.some(v=>j.work.result[v].reason)?'Есть отказ':'Готово')
 const message=e=>e.name==='TimeoutError'?'Сервер не ответил за 60 секунд':e.name==='TypeError'?'Не удалось получить данные сервера':e.message
 
 function progress(){
- refreshView()
+ view.refresh()
  const ready=jobs.filter(j=>j.original).length,errors=jobs.filter(j=>j.error).length
  const source=jobs[0]?.source
  $('#progress').textContent=[source,busy&&`${ready} из ${jobs.length}`,errors&&`Ошибок: ${errors}`].filter(Boolean).join(' · ')
@@ -22,6 +27,7 @@ function progress(){
  $('#reset').disabled=!active?.dirty||!!active.live
  jobs.forEach((j,i)=>{
   const b=$('nav').children[i];b.querySelector('small').textContent=label(j);b.classList.toggle('failed',!!j.error);b.classList.toggle('pending',!!j.phase);b.setAttribute('aria-current',j===active)
+  b.querySelector('span').dataset.short=j.live?.a?.id||j.input.id||'Проект'
   b.classList.toggle('waiting',!j.work&&!j.phase&&!j.error);b.classList.toggle('partial',label(j)==='Есть отказ')
   if(j.work&&!b.querySelector('svg'))b.insertAdjacentHTML('afterbegin',plan(j.work.a,{},false,true))
  })
@@ -132,7 +138,7 @@ function render(enter=false){
  $('h1').textContent=a?.name||active.input.name||active.input.id||(active.endpoint==='interpret'?'Распознаём план…':'Строим квартиру…')
  if(!a){$('main').textContent=active.error?'План недоступен':label(active)+'…';$('#reports').replaceChildren();$('#area').textContent='';tools();return}
  const area=Math.abs(a.outline.reduce((sum,[x,y],j)=>{const [u,v]=a.outline[(j+1)%a.outline.length];return sum+x*v-y*u},0))/20000
- $('#area').textContent=`${a.id} · ${area.toLocaleString('ru-RU')} м²${active.dirty?' · Черновик':''}`
+ $('#area').textContent=`${active.endpoint?'':a.id+' · '}${area.toLocaleString('ru-RU')} м²${active.dirty?' · Черновик':''}`
  if(enter||!$('article')){
   $('main').innerHTML=variants.map((v,i)=>`<article data-v="${v}"><h2>${names[i]}<span></span></h2><figure></figure><div class="summary"></div></article>`).join('')
  }
@@ -144,7 +150,8 @@ function render(enter=false){
   const positions=f=>new Map([...f.querySelectorAll('.item')].map(node=>[node.dataset.id,node.getAttribute('transform')]))
   const first=!fig.firstChild,old=positions(fig)
   if(!drag||drag.v!==v){
-   fig.innerHTML=plan(a,data.result,i===1,false,bad,selected?.v===v?selected.i:-1)
+   fig.style.setProperty('--wall',data.wallColor||'')
+   fig.innerHTML=plan(a,data.result,i===1,false,bad,selected?.v===v?selected.i:-1,data.appearances)
    fig.querySelectorAll('.item').forEach((el,k)=>{el.dataset.id=p.items[k].id;if(active.live)el.tabIndex=-1})
    if(first)fig.dataset.start=performance.now()
    if(first||active.live||fig.dataset.live==='true')assemble(fig,p?.items||[],old,i?positions($('figure')):new Map(),performance.now()-Number(fig.dataset.start),$('main').classList.contains('back'))
@@ -163,12 +170,22 @@ function scale(z){
 $('#plus').onclick=()=>scale(zoom+25);$('#minus').onclick=()=>scale(zoom-25);$('#fit').onclick=()=>scale(100)
 document.querySelectorAll('aside input').forEach(el=>el.onchange=()=>{
  document.body.classList.toggle('no'+el.value,!el.checked)
- if(el.value==='furn'){selected=null;tools()}
+ if(el.value==='furn')clearSelection()
 })
+function clearSelection(){selected=null;$('.chosen')?.classList.remove('chosen');view.select(null);tools()}
 function tools(){
  $('#rotate').hidden=!selected
  const it=selected&&active.work.result[selected.v].items[selected.i]
- $('#hint').textContent=it?`${describe(active.work.a,it.id)} · ${it.x}, ${it.y} см · ${it.angle}°`:''
+ $('#hint').textContent=it?`${describe(active.work.a,it.id)} · ${it.x}, ${it.y} см · ${it.angle}°`:'Выберите мебель, чтобы изменить цвет, модель или положение.'
+ phone.update(active,it)
+ if(drag)return
+ const data=current()
+ for(const input of document.querySelectorAll('.wall-color input')){
+  input.disabled=!active?.work||!!active.live
+  input.value=data?.wallColor||'#283331'
+ }
+ if(!it)product.hide()
+ else product.show(data.a.furniture.find(f=>f.id===it.id),data.appearances?.[it.id],view.container())
 }
 async function check(v){
  const j=active,data=j.work
@@ -176,7 +193,7 @@ async function check(v){
  data.fail[v]='';data.reports[v]=null;j.dirty=true;progress();render()
  try{const r=await validate(data.a,v,data.result[v],req.signal);if(!req.signal.aborted)data.reports[v]=r}
  catch(e){if(!req.signal.aborted)data.fail[v]=message(e)}
- if(!req.signal.aborted&&active===j&&current()===data)render()
+ if(!req.signal.aborted&&active===j&&current()===data){render();view.report(v)}
 }
 $('#reports').onclick=e=>{if(e.target.dataset.check)check(e.target.dataset.check)}
 function select(el){
@@ -185,6 +202,7 @@ function select(el){
 }
 function move(key){
  const it=active.work.result[selected.v].items[selected.i]
+ phone.remember(selected,it)
  if(key==='r')it.angle=(it.angle+90)%360
  else{const [dx,dy]={ArrowUp:[0,10],ArrowDown:[0,-10],ArrowLeft:[-10,0],ArrowRight:[10,0]}[key];it.x+=dx;it.y+=dy}
  check(selected.v)
@@ -198,22 +216,75 @@ $('main').onkeydown=e=>{
 }
 const point=(e,el)=>new DOMPoint(e.clientX,e.clientY).matrixTransform(el.parentNode.getScreenCTM().inverse())
 $('main').onpointerdown=e=>{
- const el=e.target.closest('.item');if(!el||active.live||drag||e.button!==0)return
- const it=select(el);el.setPointerCapture(e.pointerId);drag={el,it,v:selected.v,start:point(e,el),x:it.x,y:it.y,transform:el.getAttribute('transform')}
+ const el=e.target.closest('.item');if(!el||active.live||drag||e.button!==0||!e.isPrimary)return
+ drag={el,id:e.pointerId,startX:e.clientX,startY:e.clientY,start:point(e,el),transform:el.getAttribute('transform')}
+ const it=select(el);el.setPointerCapture(e.pointerId);Object.assign(drag,{it,v:selected.v,x:it.x,y:it.y})
 }
 $('main').onpointermove=e=>{
  if(!drag||!drag.el.hasPointerCapture(e.pointerId))return
  const {el,start,x,y,it,transform}=drag,p=point(e,el),dx=Math.round((p.x-start.x)/10)*10,dy=Math.round((p.y-start.y)/10)*10
+ if(e.pointerType==='touch'){
+  if(!drag.moved&&Math.hypot(e.clientX-drag.startX,e.clientY-drag.startY)<5)return
+  drag.moved=true;phone.magnify(el,e)
+ }
  it.x=x+dx;it.y=y+dy;el.setAttribute('transform',`translate(${dx} ${dy}) ${transform}`);tools()
 }
-$('main').onpointerup=$('main').onpointercancel=e=>{
- if(!drag)return
+$('main').onpointerup=$('main').onpointercancel=$('main').onlostpointercapture=e=>{
+ if(drag?.id!==e.pointerId)return
  const {it,x,y,v}=drag;drag=null
- if(e.type==='pointercancel'){it.x=x;it.y=y;render()}else if(it.x!==x||it.y!==y)check(v)
+ const cancel=phone.release(e)
+ if(e.type!=='pointerup'||cancel){it.x=x;it.y=y;render()}
+ else if(it.x!==x||it.y!==y){phone.remember(selected,{x,y,angle:it.angle});check(v)}
+ else tools()
 }
-const refreshView=setupView(()=>active?.live?null:active?.work)
+const product=setupProduct({onClose:clearSelection,onColor:hex=>applyFinish(hex),onReplace:p=>applyFinish(p.hex,p)})
+function applyFinish(hex,model){
+ const data=active.work,{id}=data.result[selected.v].items[selected.i]
+ const finishes=data.appearances??=Object.create(null)
+ finishes[id]={...finishes[id],hex}
+ if(model){
+  finishes[id].product=model
+  data.a.furniture.find(f=>f.id===id).size=[...model.size]
+  for(const v of variants)if(data.result[v].items)check(v)
+  view.reload()
+ }else{
+  view.setColor(id,hex);active.dirty=true;progress();render()
+ }
+}
+const view=setupView(()=>active?.live?null:active?.work,{
+ variant:()=>selected?.v||phone.variant(),
+ onSelect(v,id){
+  const i=active?.work?.result[v]?.items?.findIndex(it=>it.id===id)??-1
+  selected=i<0?null:{v,i};tools()
+ },
+ onBack(v){phone.show(v);render()},
+ async onMove(v,id,x,y,signal){
+  const data=active.work,plan=structuredClone(data.result[v]),i=plan.items.findIndex(it=>it.id===id)
+  const it=data.result[v].items[i]
+  Object.assign(plan.items[i],{x:Math.round(x/10)*10,y:Math.round(y/10)*10})
+  try{
+   const report=await validate(data.a,v,plan,signal)
+   if(signal.aborted||current()!==data)return
+   if(!report.valid)return report.violations[0]?.message||'Положение недопустимо'
+   data.checks?.[v]?.abort();if(data.fail)data.fail[v]=''
+   phone.remember({v,i},it);Object.assign(it,plan.items[i]);data.reports[v]=report
+   active.dirty=true;progress();render()
+  }catch(e){return message(e)}
+ }
+})
+for(const parent of [$('section'),$('.view-head')]){
+ const label=document.createElement('label');label.className='wall-color'
+ label.innerHTML='<input type="color" value="#283331" aria-label="Цвет стен">Стены'
+ parent.append(label)
+ label.firstChild.oninput=e=>{
+  if(!active?.work||active.live)return
+  const hex=active.work.wallColor=e.target.value
+  active.dirty=true;view.setWallColor(hex);progress();render()
+ }
+}
 const home=mountStart({onFile:file=>start(file),onDemo:()=>start(),onCreate:(endpoint,body)=>start(null,endpoint,body)})
 const newProject=document.createElement('button')
+newProject.id='new-project'
 newProject.textContent='Новый проект'
 newProject.onclick=()=>home.show()
 $('header').append(newProject)

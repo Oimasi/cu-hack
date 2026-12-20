@@ -1,0 +1,56 @@
+[
+  {
+    "id": "divan-333720", "kind": "desk", "name": "Письменный стол Маер",
+    "shop": "Диван.ру", "sku": "333720", "size": [120, 60], "color": "Древесный чёрный", "hex": "#332f2c",
+    "url": "https://www.divan.ru/product/pismennyj-stol-maer-120x60-drevesnyj-chernyj",
+    "image": "https://cdn.servicecdn.ru/@wmp-core/img/v1/rs:fit:1200:630:1:1:ce:0:0/g:ce:0:0/bg:f5f3f1/q:85/czM6Ly9kaXZhbi9wcm9kdWN0LzYwMTUyOTkucG5n.jpg"
+  },
+  {
+    "id": "divan-356905", "kind": "desk", "name": "Письменный стол Бревор-3",
+    "shop": "Диван.ру", "sku": "356905", "size": [120, 60], "color": "Дуб Барбера / Латте", "hex": "#c6a889",
+    "url": "https://www.divan.ru/product/pismennyj-stol-brevor-3-120x60-dub-barbera-latte",
+    "image": "https://cdn.servicecdn.ru/@wmp-core/img/v1/rs:fit:1200:630:1:1:ce:0:0/g:ce:0:0/bg:f5f3f1/q:85/czM6Ly9kaXZhbi9wcm9kdWN0LzYwNjM3MTUucG5n.jpg"
+  },
+  {
+    "id": "divan-292733", "kind": "wardrobe", "name": "Шкаф-купе Тебар 3-150×200 без зеркал",
+    "shop": "Диван.ру", "sku": "292733", "size": [150, 60], "color": "Дуб Барбера", "hex": "#bd9873",
+    "url": "https://www.divan.ru/product/shkaf-kupe-tebar-3-150-200-oak-bez-zerkal",
+    "image": "https://cdn.servicecdn.ru/@wmp-core/img/v1/rs:fit:1200:630:1:1:ce:0:0/g:ce:0:0/bg:f5f3f1/q:85/czM6Ly9kaXZhbi9wcm9kdWN0LzU3NjM0NjMucG5n.jpg"
+  },
+  {
+    "id": "divan-169741", "kind": "wardrobe", "name": "Шкаф-купе Тебар 3-150×220 без зеркал",
+    "shop": "Диван.ру", "sku": "169741", "size": [150, 60], "color": "Графитовый", "hex": "#48494b",
+    "url": "https://www.divan.ru/product/shkaf-kupe-tebar-3-150-220-grafit-bez-zerkal",
+    "image": "https://cdn.servicecdn.ru/@wmp-core/img/v1/rs:fit:1200:630:1:1:ce:0:0/g:ce:0:0/bg:f5f3f1/q:85/czM6Ly9kaXZhbi9wcm9kdWN0LzQ0MDA0ODYucG5n.jpg"
+  },
+  {
+    "id": "divan-298392", "kind": "table", "name": "Кухонный стол Келвин",
+    "shop": "Диван.ру", "sku": "298392", "size": [140, 80], "color": "Ясень натуральный", "hex": "#d8b98f",
+    "url": "https://www.divan.ru/product/kuhonnyj-stol-kelvin-1-wood",
+    "image": "https://cdn.servicecdn.ru/@wmp-core/img/v1/rs:fit:1200:630:1:1:ce:0:0/g:ce:0:0/bg:f5f3f1/q:85/czM6Ly9kaXZhbi9wcm9kdWN0LzU4NTI0NDMucG5n.jpg"
+  },
+  {
+    "id": "divan-329472", "kind": "shelf", "name": "Стеллаж Изи 90×152",
+    "shop": "Диван.ру", "sku": "329472", "size": [90, 40], "color": "Терракотовый", "hex": "#b86349",
+    "url": "https://www.divan.ru/product/stellaj-izi-90x152-terrakotovyj",
+    "image": "https://cdn.servicecdn.ru/@wmp-core/img/v1/rs:fit:1200:630:1:1:ce:0:0/g:ce:0:0/bg:f5f3f1/q:85/czM6Ly9kaXZhbi9wcm9kdWN0LzU5NjY5MDIucG5n.jpg"
+  },
+  {
+    "id": "divan-292320", "kind": "bed", "name": "Кровать Ассоль 160 Велюр",
+    "shop": "Диван.ру", "sku": "292320", "size": [180, 220], "color": "Коричневый", "hex": "#82614e",
+    "url": "https://www.divan.ru/product/krovat-assol-160-velvet-coffee",
+    "image": "https://cdn.servicecdn.ru/@wmp-core/img/v1/rs:fit:1200:630:1:1:ce:0:0/g:ce:0:0/bg:f5f3f1/q:85/czM6Ly9kaXZhbi9wcm9kdWN0LzU4MjQ2ODEucG5n.jpg"
+  },
+  {
+    "id": "divan-384966", "kind": "chair", "name": "Кресло Лайли Шенилл",
+    "shop": "Диван.ру", "sku": "384966", "size": [82, 78], "color": "Горчичный", "hex": "#be913f",
+    "url": "https://www.divan.ru/product/kreslo-lajli-shenill-gorchichnyj",
+    "image": "https://cdn.servicecdn.ru/@wmp-core/img/v1/rs:fit:1200:630:1:1:ce:0:0/g:ce:0:0/bg:f5f3f1/q:85/czM6Ly9kaXZhbi9wcm9kdWN0LzYzMzUxNDUucG5n.jpg"
+  },
+  {
+    "id": "divan-333097", "kind": "sofa", "name": "Диван прямой Филс Велюр",
+    "shop": "Диван.ру", "sku": "333097", "size": [210, 95], "color": "Терракотовый", "hex": "#ad5942",
+    "url": "https://www.divan.ru/product/divan-pryamoj-fils-velyur-terrakotovyj",
+    "image": "https://cdn.servicecdn.ru/@wmp-core/img/v1/rs:fit:1200:630:1:1:ce:0:0/g:ce:0:0/bg:f5f3f1/q:85/czM6Ly9kaXZhbi9wcm9kdWN0LzU5ODY2MTIucG5n.jpg"
+  }
+]

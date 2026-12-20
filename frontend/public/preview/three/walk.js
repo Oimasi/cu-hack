@@ -54,12 +54,21 @@ export function createWalk({root,canvas,bar,outline,windows,blocks,cx,cy,W,D,cam
     return {x,y,yaw,score:best}
   }
   const spots=[]
-  for(let y=top-50;y>top-D;y-=80)for(let x=left+50;x<left+W;x+=80){
-    if(free(x,y,32)&&spots.every(p=>Math.hypot(x-p.x,y-p.y)>155))spots.push({x,y})
-  }
   const eye=new PerspectiveCamera(65,1,1,12000),p={x:cx,y:cy,yaw:0,pitch:-.23}
   const abort=new AbortController(),keys=new Set(),stick={x:0,y:0}
   let walking=false,progress=0,last=0,drag,joystick,entered=false
+  let forward=0,right=0,turn=0,tilt=0
+  function refresh(){
+    spots.length=0
+    for(let y=top-50;y>top-D;y-=80)for(let x=left+50;x<left+W;x+=80){
+      if(free(x,y,32)&&spots.every(p=>Math.hypot(x-p.x,y-p.y)>155))spots.push({x,y})
+    }
+    if(entered&&!free(p.x,p.y)&&spots.length){
+      const nearest=spots.reduce((a,b)=>Math.hypot(p.x-a.x,p.y-a.y)<Math.hypot(p.x-b.x,p.y-b.y)?a:b)
+      Object.assign(p,aim(nearest.x,nearest.y))
+    }
+  }
+  refresh()
   canvas.tabIndex=0
   function ui(tag,style,label){
     const el=document.createElement(tag);el.style.cssText=style
@@ -91,14 +100,14 @@ export function createWalk({root,canvas,bar,outline,windows,blocks,cx,cy,W,D,cam
     ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.arc(p.x,p.y,51/s,Math.PI/2-p.yaw-.65,Math.PI/2-p.yaw+.65);ctx.closePath();ctx.fillStyle='#087e6399';ctx.fill()
     dot(p.x,p.y,13,'#005f49')
   }
-  function clear(){keys.clear();drag=joystick=null;stick.x=stick.y=0;knob.style.transform='none'}
+  function clear(){keys.clear();drag=joystick=null;forward=right=turn=tilt=stick.x=stick.y=0;knob.style.transform='none'}
   function mode(){
     if(!entered){
       const first=spots.map(q=>aim(q.x,q.y)).sort((a,b)=>b.score-a.score)[0]
       if(!first)return
       Object.assign(p,first);entered=true
     }
-    walking=!walking;controls.enabled=!walking;clear();onSwitch()
+    onSwitch();walking=!walking;controls.enabled=!walking;clear()
     toggle.textContent=toggle.title=walking?'К макету':'Прогулка';toggle.setAttribute('aria-label',toggle.title)
     map.hidden=pad.hidden=!walking;bar.style.display=walking?'none':'flex'
     canvas.style.cursor=walking?'move':'grab';hint.hidden=!walking||root.clientWidth<600||matchMedia('(pointer:coarse)').matches
@@ -106,6 +115,8 @@ export function createWalk({root,canvas,bar,outline,windows,blocks,cx,cy,W,D,cam
   }
   toggle.onclick=mode
   map.onclick=e=>{
+    if(!spots.length)return
+    clear()
     const rect=map.getBoundingClientRect()
     let x=left-50+(e.clientX-rect.left)/rect.width*(W+100),y=top+50-(e.clientY-rect.top)/rect.height*(D+100)
     const q=spots.reduce((a,b)=>Math.hypot(x-a.x,y-a.y)<Math.hypot(x-b.x,y-b.y)?a:b)
@@ -129,7 +140,7 @@ export function createWalk({root,canvas,bar,outline,windows,blocks,cx,cy,W,D,cam
   })
   listen(canvas,'pointermove',e=>{
     if(drag?.pointerId!==e.pointerId)return
-    p.yaw-=(e.clientX-drag.clientX)*.006;p.pitch=clamp(p.pitch+(e.clientY-drag.clientY)*.005,-1.3,1.15);drag=e;request()
+    turn-=(e.clientX-drag.clientX)*.0046;tilt+=(e.clientY-drag.clientY)*.0038;drag=e;request()
   })
   listen(canvas,'lostpointercapture',()=>drag=null)
   function steer(e){
@@ -142,17 +153,23 @@ export function createWalk({root,canvas,bar,outline,windows,blocks,cx,cy,W,D,cam
   pad.onlostpointercapture=()=>{joystick=null;stick.x=stick.y=0;knob.style.transform='none'}
   const key=(a,b)=>Number(keys.has(a)||keys.has(b))
   return {
+    refresh,
     get entered(){return entered},get indoor(){return progress>.91},get raise(){return clamp((progress-.65)/.25,0,1)},
     update(now){
       if(!walking&&!progress)return camera
-      const dt=clamp((now-last)/1000,0,.08);last=now
+      const dt=clamp((now-last)/1000,0,.055);last=now
       progress=reduced.matches?Number(walking):clamp(progress+dt*(walking?.75:-1.1),0,1)
       if(!progress&&!walking)return camera
       if(progress!==Number(walking))request()
       const f=stick.y+key('KeyW','ArrowUp')-key('KeyS','ArrowDown'),r=stick.x+key('KeyD','ArrowRight')-key('KeyA','ArrowLeft')
-      if(f||r){
-        const k=dt*145/Math.max(1,Math.hypot(f,r)),c=Math.cos(p.yaw),s=Math.sin(p.yaw)
-        move(p,(f*s+r*c)*k,(f*c-r*s)*k);request()
+      const smooth=reduced.matches?1:1-Math.exp(-dt*13),look=reduced.matches?1:1-Math.exp(-dt*24)
+      forward+=(f-forward)*smooth;right+=(r-right)*smooth
+      p.yaw+=turn*look;p.pitch=clamp(p.pitch+tilt*look,-1.3,1.15)
+      turn*=1-look;tilt*=1-look
+      if(Math.abs(turn)+Math.abs(tilt)>.0001)request()
+      if(f||r||Math.hypot(forward,right)>.005){
+        const k=dt*122/Math.max(1,Math.hypot(forward,right)),c=Math.cos(p.yaw),s=Math.sin(p.yaw)
+        move(p,(forward*s+right*c)*k,(forward*c-right*s)*k);request()
       }
       paint()
       const t=progress*progress*(3-2*progress),end=new Vector3(p.x-cx,152,cy-p.y)

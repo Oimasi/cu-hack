@@ -37,14 +37,33 @@ function surface(kind){
   return map
 }
 
-export function mount3D(container,apartment,plan){
+// Mesh.raycast copies the world ray into its own local ray. Unprojecting both
+// clipping planes works for both cameras without bundling another Three build.
+function pointerRay(canvas,view,e){
+  const rect=canvas.getBoundingClientRect()
+  const x=2*(e.clientX-rect.left)/rect.width-1,y=1-2*(e.clientY-rect.top)/rect.height
+  const origin=new T.Vector3(x,y,-1).unproject(view)
+  const direction=new T.Vector3(x,y,1).unproject(view).sub(origin)
+  return {near:0,far:direction.length(),ray:{origin,direction:direction.normalize()}}
+}
+function hitItem(canvas,scene,view,e){
+  const caster=pointerRay(canvas,view,e)
+  const hits=[]
+  scene.traverseVisible(o=>{
+    if(o.isMesh&&!o.userData.ignorePick)o.raycast(caster,hits)
+  })
+  return hits.sort((a,b)=>a.distance-b.distance)[0]?.object.parent.userData.itemId??null
+}
+
+const validHex=hex=>typeof hex==='string'&&/^#[0-9a-f]{6}$/i.test(hex)
+export function mount3D(container,apartment,plan,{onSelect,onMove,appearances={},wallColor}={}){
   const root=document.createElement('div')
   root.style.cssText='position:relative;width:100%;height:100%;overflow:hidden;isolation:isolate;color:var(--ink,#222d2b)'
   container.append(root)
   let renderer
   try{renderer=new T.WebGLRenderer({antialias:true,alpha:true})}catch{
     root.textContent='Для обзора в 3D нужен WebGL 2. Откройте план в 2D.'
-    return ()=>root.remove()
+    return Object.assign(()=>root.remove(),{select(){},setColor(){},setPosition(){},setWallColor(){}})
   }
   const canvas=renderer.domElement
   canvas.style.cssText='position:absolute;inset:0;width:100%;height:100%;cursor:grab;touch-action:none'
@@ -62,7 +81,9 @@ export function mount3D(container,apartment,plan){
   sun.position.set(-span*.48,span,span*.36);sun.castShadow=true
   Object.assign(sun.shadow.camera,{left:-span*.7,right:span*.7,top:span*.7,bottom:-span*.7,near:1,far:span*3})
   sun.shadow.mapSize.set(2048,2048);sun.shadow.normalBias=.65;sun.shadow.radius=8
-  scene.add(sun,new T.HemisphereLight('#fffaff','#e9d4c2',1.8))
+  const fill=new T.DirectionalLight('#e2f2ff',.32)
+  fill.position.set(1,.6,-1)
+  scene.add(sun,fill,new T.HemisphereLight('#fffaff','#e9d4c2',1.68))
   const maps={floor:surface('floor'),wood:surface('wood'),linen:surface('linen')}
   const materials=new Map(),geometries=new Map()
   function material(color){
@@ -102,7 +123,7 @@ export function mount3D(container,apartment,plan){
   slab.rotation.x=-Math.PI/2
   const ground=mesh(scene,new T.PlaneGeometry(span*3,span*3),new T.ShadowMaterial({opacity:.16}),0,-16,0)
   ground.rotation.x=-Math.PI/2;ground.castShadow=false
-  const walls=[],pieces=[],blocks=[],inside=group(stage,0,0,0)
+  const walls=[],pieces=[],blocks=[],art=[],inside=group(stage,0,0,0)
   const ceiling=mesh(inside,slab.geometry,'#fffaef',0,270,0)
   ceiling.rotation.x=-Math.PI/2;ceiling.castShadow=ceiling.receiveShadow=false
   const sky=document.createElement('canvas');sky.width=sky.height=256
@@ -144,7 +165,9 @@ export function mount3D(container,apartment,plan){
       }
       if(outer&&l>145){
         const z=-(vertical?nx:nz)*(thickness/2+1.6)
-        print(upper,m-34,z,false);print(upper,m+34,z,true)
+        const pair=group(upper,0,0,0)
+        print(pair,m-34,z,false);print(pair,m+34,z,true)
+        art.push({pair,x:vertical?x:start+m,y:vertical?start+m:y,vertical})
       }
       box(upper,'#f1ece2',m,(height+270)/2,0,l,270-height,thickness)
       box(g,'#f1ece2',m,height/2,0,l,height,thickness)
@@ -153,7 +176,8 @@ export function mount3D(container,apartment,plan){
       box(g,cream,m,5,0,l,10,thickness+3)
       if(outer)box(g,'#b7a795',m,-7.5,0,l,15,thickness)
     }
-    let last=outer?-thickness/2:0
+    const extension=outer&&vertical?thickness:0
+    let last=-extension
     const cuts=openings.filter(o=>o&&o[cross]===[x,y][cross]&&o[cross+2]===o[cross])
       .map(o=>[Math.min(o[axis],o[axis+2])-start,Math.max(o[axis],o[axis+2])-start,windows.includes(o)])
       .filter(([a,b])=>a>=0&&b<=len).sort((a,b)=>a[0]-b[0])
@@ -165,7 +189,7 @@ export function mount3D(container,apartment,plan){
         const sign=vertical?nx:nz
         box(upper,daylight,m,146,sign*5,l,140,1).castShadow=false
         box(g,'#f1ece2',m,29,0,l,88,thickness)
-        box(g,cream,m,75,0,l+4,5,thickness+10)
+        box(g,cream,m,75,0,l+4,5,thickness+3)
         box(g,glass,m,145,0,l,136,1).castShadow=false
         for(const t of [a+2,m,b-2])box(g,'#627575',t,146,0,4,138,6)
         for(const h of [79,185,214])box(g,'#627575',m,h,0,l,4,6)
@@ -179,24 +203,60 @@ export function mount3D(container,apartment,plan){
         box(g,oak,m,outer?-7:1,0,l,outer?16:2,thickness)
       }
     }
-    solid(last,len+(outer?thickness/2:0))
+    solid(last,len+extension)
   }
   outline.forEach((p,i)=>wall([...p,...outline[(i+1)%outline.length]],[entry,...windows],true,14))
   for(const w of [...apartment.walls.filter(w=>!plan.remove?.includes(w.id)),...plan.add||[]])wall(w.line,[w.door],false,w.load_bearing?14:8)
 
-  // Local +Z is the back (min plan Y); a positive quarter turn places it at max X.
+  // Front is local -Z: plan +Y, -X, -Y, +X at 0, 90, 180, 270°. Headboards face the opposite way.
   for(const {id,x,y,angle=0} of plan.items){
     const {size:[w,d],name}=furniture.find(f=>f.id===id)
+    const piano=/пианино|фортепиано/i.test(name),potted=/растени[ея]|цветок в горшке/i.test(name)
     const swap=angle%180!==0
-    blocks.push([x,y,swap?d:w,swap?w:d,'item'])
+    const block=[x,y,swap?d:w,swap?w:d,'item']
+    blocks.push(block)
     const g=group(stage,x+(swap?d:w)/2,0,-y-(swap?w:d)/2)
+    g.userData.itemId=id
     g.rotation.y=angle*Math.PI/180
     const contact=mesh(stage,new T.PlaneGeometry(w*1.27,d*1.27),new T.MeshBasicMaterial({map:maps.contact,transparent:true,depthWrite:false}),g.position.x,.35,g.position.z)
     contact.rotation.set(-Math.PI/2,g.rotation.y,0,'YXZ');contact.castShadow=false
-    pieces.push({g,contact,strength:/стол/i.test(name)?.16:.38})
+    contact.userData.ignorePick=true
+    const rim=new T.MeshBasicMaterial({color:'#148576',transparent:true,depthWrite:false})
+    for(const side of [-1,1]){
+      for(const edge of [box(g,rim,side*(w/2+3),.9,0,2.4,.4,d+8),box(g,rim,0,.9,side*(d/2+3),w+4,.4,2.4)]){
+        edge.castShadow=edge.receiveShadow=false;edge.userData.ignorePick=true
+      }
+    }
     const b=(...args)=>box(g,...args),r=(...args)=>round(g,...args)
     function feet(h,offset=7){for(const i of [-1,1])for(const j of [-1,1])b(walnut,i*(w/2-offset),h/2,j*(d/2-offset),5,h,5)}
-    if(/кровать/i.test(name)){
+    if(potted){
+      const size=Math.min(w,d),pot=size*.27
+      r(clay,0,pot,0,pot,2*pot);r(clay,0,2*pot,0,pot*1.08,pot*.24)
+      r('#574331',0,2.1*pot,0,pot*.94,1)
+      for(let i=0;i<15;i++){
+        const a=i*2.4,h=size*(.35+i*.066),span=size*(.36-i*.013)
+        const dx=Math.sin(a),dz=Math.cos(a)
+        const stem=r('#496137',span*dx*.4,2*pot+h/2,span*dz*.4,size*.012,Math.hypot(h,span*.8))
+        stem.rotation.set(Math.atan(span*.8/h),a,0,'YXZ')
+        const leaf=mesh(g,ball,['#365f42','#6f9252','#92ae69'][i%3],span*dx*.8,2*pot+h,span*dz*.8)
+        leaf.scale.set(size*.095,size*.19,size*.04);leaf.rotation.set(.85-i*.033,a,0,'YXZ')
+      }
+    }else if(/стул/i.test(name)){
+      feet(43,5)
+      b(oak,0,42,0,w,4,d,2)
+      b(fabric(sage),0,46,-2,w-2,6,d-5,3)
+      for(const s of [-1,1])b(oak,s*(w/2-5),64,d/2-3,4,43,4,1)
+      b(oak,0,78,d/2-3,w,18,5,2)
+    }else if(/тумб/i.test(name)){
+      const h=/тв|телевизор/i.test(name)?46:56,row=(h-12)/2
+      feet(10,5);b(walnut,0,(h+4)/2,2,w-2,h-12,d-5)
+      b(oak,0,h-2,0,w,4,d,1)
+      for(let i=0;i<2;i++){
+        const y=8+row*(i+.5)
+        b(oak,0,y,3-d/2,w-2,row-1,3,1)
+        b(brass,0,y,-d/2+1,Math.min(14,w*.4),2,2,.8)
+      }
+    }else if(/кровать/i.test(name)){
       feet(14);b(fabric('#aa9989'),0,20,0,w,22,d,5)
       b(fabric('#b1987a'),0,54,d/2-5,w,93,10,5)
       b(fabric(cream),0,39,-5,w-5,22,d-11,9)
@@ -234,15 +294,16 @@ export function mount3D(container,apartment,plan){
           plant(g,x+43,78,9)
         }
       }
-    }else if(/пианино/i.test(name)){
-      b(ink,0,62,12,w,124,d-24,2);b('#151f23',0,74,-22,w,9,26)
-      for(const s of [-1,1])b(ink,s*(w/2-4),37,-29,7,74,7)
+    }else if(piano){
+      const keys=Math.min(26,d*.43),front=-d/2,step=(w-12)/52
+      b(ink,0,62,keys/2,w,124,d-keys,2);b('#151f23',0,74,front+keys/2,w,9,keys)
+      for(const s of [-1,1])b(ink,s*(w/2-4),37,front+6,7,74,7)
       for(let i=0;i<52;i++){
-        const x=(i-25.5)*2.65
-        b(cream,x,80,-23,2.48,3,23)
-        if(![1,4].includes(i%7)&&i<51)b('#16191b',x+1.3,83,-18,1.45,3,13)
+        const x=(i-25.5)*step
+        b(cream,x,80,front+keys*.5,step*.94,3,keys*.92)
+        if(![1,4].includes(i%7)&&i<51)b('#16191b',x+step*.5,83,front+keys*.68,step*.55,3,keys*.53)
       }
-      b(brass,0,94,-12,22,2,1);b(ink,0,126,12,w,4,d-24)
+      b(brass,0,94,front+keys-.5,22,2,1);b(ink,0,126,keys/2,w,4,d-keys)
     }else if(/стеллаж/i.test(name)){
       for(const i of [-1,1])b(oak,i*(w/2-2),83,0,4,166,d)
       for(let i=0;i<5;i++){
@@ -264,20 +325,149 @@ export function mount3D(container,apartment,plan){
       }
       if(low)plant(g,-25,h,0)
     }
+    // Keep accessories and hardware independent from the finish of the item.
+    const finishes=new Map()
+    for(const part of g.children){
+      const m=part.material
+      const main=m.map===maps.wood||
+        (m.map===maps.linen&&m!==material(fabric(cream))&&m!==material(fabric('#f3d9aa'))&&
+          !(/кресло|диван/i.test(name)&&m===material(fabric(sage))))||
+        (piano&&(m===material(ink)||m===material('#151f23')))||(potted&&m===material(clay))||
+        m===material('#eadcc8')
+      if(!main)continue
+      if(!finishes.has(m)){
+        const paint=m.clone()
+        paint.emissive.set('#51d6b3');paint.emissiveIntensity=0
+        finishes.set(m,{paint,base:m.color,from:m.color.clone(),to:m.color.clone()})
+      }
+      part.material=finishes.get(m).paint
+    }
+    pieces.push({id,g,contact,rim,block,swap,tall:piano||/стеллаж|шкаф/i.test(name),strength:/стол/i.test(name)?.16:.38,finishes:[...finishes.values()],glow:0})
   }
+  const partitions=blocks.filter(b=>!b[4])
+  // Model clearance only: retain exact plan rectangles for callbacks and navigation.
+  function place(piece,x,y){
+    const {g,contact,block,swap}=piece,[,,w,d]=block
+    block[0]=x;block[1]=y
+    let l=2,r=2,b=2,t=2
+    for(const [u,v,a,h] of partitions){
+      if(y<v+h&&y+d>v){l=Math.max(l,u+a-x<=9?u+a-x+2:0);r=Math.max(r,x+w-u<=9?x+w-u+2:0)}
+      if(x<u+a&&x+w>u){b=Math.max(b,v+h-y<=9?v+h-y+2:0);t=Math.max(t,y+d-v<=9?y+d-v+2:0)}
+    }
+    const sx=(w-l-r)/w,sz=(d-b-t)/d
+    piece.fit=new T.Vector3(swap?sz:sx,1,swap?sx:sz)
+    g.position.set(x+(w+l-r)/2,0,-y-(d+b-t)/2)
+    contact.position.set(g.position.x,.35,g.position.z)
+    for(const {pair,x:X,y:Y,vertical} of art){
+      const rx=vertical?10:65,ry=vertical?65:10
+      pair.visible=!partitions.some(([a,b,w,h])=>a<X+rx&&a+w>X-rx&&b<Y+ry&&b+h>Y-ry)&&
+        !pieces.some(({block:[a,b,w,h],tall})=>tall&&a<X+rx&&a+w>X-rx&&b<Y+ry&&b+h>Y-ry)
+    }
+  }
+  for(const piece of pieces)place(piece,piece.block[0],piece.block[1])
   const controls=new T.OrbitControls(camera,canvas)
-  controls.maxPolarAngle=1.38;controls.minZoom=.55;controls.maxZoom=5
-  controls.zoomToCursor=true;controls.rotateSpeed=.75
+  controls.maxPolarAngle=1.36;controls.minZoom=.74;controls.maxZoom=3.4
+  controls.zoomToCursor=true;controls.rotateSpeed=.48;controls.zoomSpeed=.68
   const south=windows.filter(([,a,,b])=>a===b&&a<cy).length>windows.length/2
   const home=new T.Vector3(-.44,1.48,south?-1:1).normalize().multiplyScalar(2200)
   const target=new T.Vector3(0,79,0)
   camera.position.copy(home).add(target);controls.target.copy(target);controls.update()
   const reduced=matchMedia('(prefers-reduced-motion: reduce)')
-  let frame=0,started,active=true,transition
+  controls.enableDamping=!reduced.matches;controls.dampingFactor=.2
+  let frame=0,started,active=true,transition,view,press,selected=null,drag
+  function setWallColor(hex){
+    if(hex!=null&&!validHex(hex))return
+    material('#f1ece2').color.set(hex??'#f1ece2');request()
+  }
+  function setPosition(id,x,y){
+    const piece=pieces.find(p=>p.id===id)
+    if(!piece||!Number.isFinite(x)||!Number.isFinite(y))return
+    place(piece,x,y);walk.refresh();renderer.shadowMap.needsUpdate=true;request()
+  }
+  function select(id){
+    const next=pieces.some(piece=>piece.id===id)?id:null
+    if(selected===next)return
+    selected=next
+    for(const piece of pieces){piece.prevGlow=piece.glow;piece.highlightAt=performance.now()}
+    request()
+  }
+  function setColor(id,hex){
+    const piece=pieces.find(p=>p.id===id)
+    if(!piece||hex!=null&&!validHex(hex))return
+    for(const {paint,base,from,to} of piece.finishes){
+      from.copy(paint.color)
+      if(hex==null)to.copy(base)
+      else{
+        to.set(hex)
+        // Preserve the weave's light/dark panels; compensate for tinted oak grain.
+        if(paint.map===maps.wood)to.multiplyScalar(1.45)
+        if(paint.map===maps.linen)to.multiplyScalar(.72+.6*base.r)
+      }
+    }
+    piece.paintAt=performance.now();request()
+  }
+  const taps=new AbortController()
+  const listen=(event,fn)=>canvas.addEventListener(event,fn,{signal:taps.signal,capture:true})
+  function floor(e){
+    const {origin,direction}=pointerRay(canvas,camera,e).ray
+    return origin.addScaledVector(direction,-origin.y/direction.y)
+  }
+  function endDrag(commit){
+    if(!drag)return
+    const {piece,x,y,moving}=drag
+    drag=null;controls.enabled=true;canvas.style.cursor='grab'
+    if(!moving)return
+    if(!commit)place(piece,x,y)
+    else if(piece.block[0]!==x||piece.block[1]!==y){
+      walk.refresh();onMove(piece.id,piece.block[0],piece.block[1])
+    }
+    request()
+  }
+  listen('pointerdown',e=>{
+    if(drag){endDrag(false);press=null;return}
+    press=e.isPrimary&&e.button===0?e:null
+    if(!press||!onMove||selected==null||view!==camera||!controls.enabled||hitItem(canvas,scene,view,e)!==selected)return
+    const piece=pieces.find(p=>p.id===selected)
+    transition=null;controls.enabled=false;canvas.setPointerCapture(e.pointerId)
+    drag={piece,x:piece.block[0],y:piece.block[1],origin:floor(e),moving:false}
+    e.stopImmediatePropagation()
+  })
+  const moved=e=>!press||press.pointerId!==e.pointerId||Math.hypot(e.clientX-press.clientX,e.clientY-press.clientY)>(e.pointerType==='touch'?8:4)
+  listen('pointermove',e=>{
+    if(!drag){if(moved(e))press=null;return}
+    if(e.pointerId!==press.pointerId||(!drag.moving&&!moved(e)))return
+    drag.moving=true;canvas.style.cursor='grabbing'
+    const delta=floor(e).sub(drag.origin),[,,w,h]=drag.piece.block
+    const snap=(n,min,max)=>Math.max(min,Math.min(max,Math.round(n/10)*10))
+    place(drag.piece,snap(drag.x+delta.x,cx-W/2,cx+W/2-w),snap(drag.y-delta.z,cy-D/2,cy+D/2-h))
+    request()
+  })
+  function cancel(){press=null;endDrag(false)}
+  listen('pointercancel',cancel);listen('lostpointercapture',cancel)
+  window.addEventListener('blur',cancel,{signal:taps.signal})
+  listen('pointerup',e=>{
+    const tap=!drag?.moving&&!moved(e);press=null
+    endDrag(true)
+    if(!tap||!view)return
+    const id=hitItem(canvas,scene,view,e)
+    select(id===selected?null:id)
+    onSelect?.(selected)
+  })
+  listen('wheel',e=>{
+    if(view!==camera||!controls.enabled||drag)return
+    const dy=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?canvas.clientHeight:1)
+    const factor=Math.exp(-Math.max(-150,Math.min(150,dy))*.00125)
+    const zoom=transition?.goal??camera.zoom
+    if((factor<1&&zoom<=controls.minZoom)||(factor>1&&zoom>=controls.maxZoom)){
+      e.stopImmediatePropagation();return
+    }
+    e.preventDefault();e.stopImmediatePropagation();animateCamera(factor)
+  })
   function request(){if(active&&!frame)frame=requestAnimationFrame(draw)}
   function draw(now){
     frame=0;started??=now
     const time=reduced.matches||walk.entered?2000:now-started
+    if(controls.enabled&&!transition)controls.update()
     if(transition){
       const {start,from,to,zoom,pos,focus,duration}=transition
       const t=reduced.matches?1:ease((now-start)/duration)
@@ -286,7 +476,8 @@ export function mount3D(container,apartment,plan){
       if(t===1)transition=null
       else request()
     }
-    const view=walk.update(now),dir=camera.position.clone().sub(controls.target).normalize()
+    view=walk.update(now)
+    const dir=camera.position.clone().sub(controls.target).normalize()
     if(inside.visible!==walk.indoor)renderer.shadowMap.needsUpdate=true
     inside.visible=walk.indoor
     renderer.shadowMap.autoUpdate=!inside.visible
@@ -295,10 +486,20 @@ export function mount3D(container,apartment,plan){
       g.scale.y=Math.max(.001,ease(time/680)*(1-.9*cut*(1-walk.raise)))
       for(const child of g.children)if(child.name==='cap')child.visible=!inside.visible
     }
-    pieces.forEach(({g,contact,strength},i)=>{
+    pieces.forEach((piece,i)=>{
+      const {g,contact,strength,finishes,id,highlightAt,paintAt}=piece
+      const fade=reduced.matches||highlightAt==null?1:ease((now-highlightAt)/220)
+      const mix=reduced.matches||paintAt==null?1:ease((now-paintAt)/280)
+      piece.glow=(piece.prevGlow||0)*(1-fade)+(selected===id?fade:0)
+      for(const {paint,from,to} of finishes){
+        paint.color.lerpColors(from,to,mix)
+        paint.emissiveIntensity=.1*piece.glow
+      }
+      if(fade<1||mix<1)request()
       const t=ease((time-380-i*550/pieces.length)/550)
+      piece.rim.visible=piece.glow>0;piece.rim.opacity=.92*piece.glow*t**3
       contact.material.opacity=strength*t**3
-      g.visible=t>0;g.scale.setScalar(.78+.22*t);g.position.y=(1-t)*115
+      g.visible=t>0;g.scale.copy(piece.fit).multiplyScalar(.78+.22*t);g.position.y=(1-t)*115
     })
     renderer.render(scene,view)
     if(time<1500)request()
@@ -308,22 +509,23 @@ export function mount3D(container,apartment,plan){
   const bar=document.createElement('div')
   bar.style.cssText='position:absolute;bottom:5px;right:5px;display:flex;border:1px solid var(--line,#dedfd9);border-radius:11px;background:white;box-shadow:0 3px 14px #253c3110'
   root.append(bar)
+  function animateCamera(scale){
+    const goal=scale?Math.min(controls.maxZoom,Math.max(controls.minZoom,(transition?.goal??camera.zoom)*scale)):1
+    transition={start:performance.now(),from:camera.position.clone(),to:controls.target.clone(),zoom:camera.zoom,goal,
+      pos:scale?camera.position.clone():home.clone().add(target),focus:scale?controls.target.clone():target,duration:scale?215:630}
+    request()
+  }
   function button(label,path,scale){
     const btn=document.createElement('button');btn.type='button';btn.title=label;btn.setAttribute('aria-label',label)
     btn.style.cssText='min-width:40px;width:40px;height:40px;display:grid;place-items:center;border:0;padding:0;color:var(--pine,#16574d)'
     btn.innerHTML=`<svg style="display:block;position:static;width:20px;height:20px;animation:none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`
-    btn.onclick=()=>{
-      const goal=scale?Math.min(5,Math.max(.55,(transition?.goal??camera.zoom)*scale)):1
-      transition={start:performance.now(),from:camera.position.clone(),to:controls.target.clone(),zoom:camera.zoom,goal,
-        pos:scale?camera.position.clone():home.clone().add(target),focus:scale?controls.target.clone():target,duration:scale?220:630}
-      request()
-    }
+    btn.onclick=()=>animateCamera(scale)
     bar.append(btn)
   }
   button('Отдалить','M5 12h14',.8);button('Приблизить','M5 12h14M12 5v14',1.25)
   button('Вернуть исходный вид','M3 10a9 9 0 1 1 2 8M3 4v6h6')
   const walk=createWalk({root,canvas,bar,outline,windows,blocks,cx,cy,W,D,camera,controls,reduced,request,
-    onSwitch(){transition=null;renderer.shadowMap.needsUpdate=true}})
+    onSwitch(){cancel();transition=null;renderer.shadowMap.needsUpdate=true}})
   const resize=new ResizeObserver(()=>{
     const w=root.clientWidth,h=root.clientHeight
     if(!w||!h)return
@@ -334,11 +536,16 @@ export function mount3D(container,apartment,plan){
   })
   resize.observe(root)
   const visibility=new IntersectionObserver(([e])=>{active=e.isIntersecting;if(active)request()})
-  visibility.observe(root);request()
-  return ()=>{
+  visibility.observe(root)
+  if(wallColor)setWallColor(wallColor)
+  for(const {id} of pieces)if(appearances[id]?.hex)setColor(id,appearances[id].hex)
+  request()
+  function cleanup(){
+    taps.abort()
     active=false;cancelAnimationFrame(frame);resize.disconnect();visibility.disconnect();walk.dispose();controls.dispose()
-    const resources=new Set([...Object.values(maps),glass])
+    const resources=new Set([...Object.values(maps),...materials.values(),glass])
     scene.traverse(o=>{if(o.isMesh){resources.add(o.geometry);[o.material].flat().forEach(m=>resources.add(m))}})
     resources.forEach(r=>r.dispose());sun.shadow.dispose();renderer.dispose();renderer.forceContextLoss();root.remove()
   }
+  return Object.assign(cleanup,{select,setColor,setPosition,setWallColor})
 }
