@@ -1,9 +1,9 @@
 export function mobile({move,finish,undo,dirty,changed,dragging}){
- const $=s=>document.querySelector(s), narrow=matchMedia('(max-width:760px)')
+ const $=s=>document.querySelector(s), narrow=matchMedia('(max-width:640px)')
  const history=new WeakMap()
  let job,variant='base',stack=[]
  $('header strong').insertAdjacentHTML('afterend',`<button class="phone" id="options" aria-expanded="false">Меню</button>`)
- $('#panel').insertAdjacentHTML('afterbegin',`<div class="phone" id="plans" role="group" aria-label="Перепланировка">
+ $('main').insertAdjacentHTML('beforebegin',`<div class="phone" id="plans" role="group" aria-label="Перепланировка">
   <button data-plan="base" aria-pressed="true">До</button><button data-plan="remodel" aria-pressed="false">После</button>
  </div>`)
  $('#tools').insertAdjacentHTML('beforeend',`<button hidden class="phone" id="restore">Отменить ход</button><div hidden class="phone" id="pad">
@@ -11,25 +11,12 @@ export function mobile({move,finish,undo,dirty,changed,dragging}){
   <div id="actions"><button data-key="r">↻ Повернуть</button><button id="undo">Отменить ход</button><button id="done" class="primary">Готово</button></div>
  </div>`)
  $('#tools').insertAdjacentHTML('afterend',`<button class="phone" id="details" aria-expanded="false">Пожелания и проверка</button>
- <div class="phone" id="help">Коснитесь мебели и перетащите её. Для точной расстановки используйте стрелки. Переключайте «До» и «После» для сравнения в одном масштабе.</div>
  <svg class="phone" id="lens" hidden aria-hidden="true"><use href="#magnified"/></svg>`)
  const lens=$('#lens'),main=$('main')
- const settings=document.createElement('div')
- settings.id='settings'
- $('header').after(settings)
- const controls=['#replay','#reset','#help'].map(selector=>{
-  const node=$(selector),place=document.createComment(selector)
-  node.before(place);return {node,place}
- })
  function layout(){
-  for(const node of document.querySelectorAll('.phone,#settings'))node.style.display=narrow.matches?'':'none'
-  for(const {node,place} of controls){
-   if(narrow.matches)settings.append(node)
-   else place.after(node)
-  }
   if(job&&!dragging())finish()
  }
- layout();narrow.addEventListener('change',layout)
+ narrow.addEventListener('change',layout)
  // SVG groups don't consistently suppress native scrolling. Keep empty canvas pannable.
  main.addEventListener('touchstart',e=>{
   if(narrow.matches&&e.cancelable&&e.target.closest('.item'))e.preventDefault()
@@ -70,6 +57,11 @@ export function mobile({move,finish,undo,dirty,changed,dragging}){
  })
  return {
   show,variant:()=>narrow.matches?variant:null,
+  setMode(three){
+   const [before,after]=$('#plans').children
+   before.textContent=three?'До':'Без перепланировки'
+   after.textContent=three?'После':'С перепланировкой'
+  },
   update(active,it){
    job=active
    $('#pad').hidden=!narrow.matches||!it
@@ -81,13 +73,9 @@ export function mobile({move,finish,undo,dirty,changed,dragging}){
    const data=job.live||job.work,r=data?.reports[variant],issue=data?.fail?.[variant]||r?.violations[0]?.message
    $('#details').hidden=!$('#reports').childElementCount
    $('#details').textContent=issue?'Подробнее о проблеме':r?.wishes.length?`Пожелания: ${r.wishes.filter(w=>w.met).length} из ${r.wishes.length} · Отчёт`:'Проверка плана'
-   if(narrow.matches){
-    $('#hint').classList.toggle('warning',!!issue)
-    const name=it&&(data.a.furniture.find(f=>f.id===it.id)?.name||it.id)
-    let hint=document.body.classList.contains('nofurn')?'Мебель скрыта в настройках':''
-    if(it)hint=`${name} · ${it.x}, ${it.y} см · ${it.angle}°`
-    $('#hint').textContent=issue?(name?`${name} · ${issue}`:issue):hint
-   }
+   $('#pad').title=$('#rotate').title
+   $('#hint').classList.toggle('warning',narrow.matches&&!!issue)
+   $('#hint').textContent=narrow.matches&&issue?issue:''
   },
   remember({v,i},{x,y,angle}){
    const steps=history.get(job.work)[v]

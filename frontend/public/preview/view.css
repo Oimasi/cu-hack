@@ -1,5 +1,13 @@
-#view3d,.view-back{display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
-#view3d{flex:none}
+.view-back{display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
+body[data-mode="3d"] main{background:radial-gradient(ellipse at 48% 42%,#fff 10%,#f3f5ef 68%,#e6ece5)}
+figure:has(.view-stage){position:relative;overflow:hidden}
+figure .view-stage{height:100%;margin:0}
+figure .view-status:not(:empty){inset:auto 10px 58px;margin:auto;width:fit-content;padding:10px 14px;background:white;border-radius:12px}
+main:has(article[data-v=base].has-selection)>.product-bar{left:auto;right:8px}
+@media(max-width:640px){
+ body[data-mode="3d"] figure{height:clamp(290px,min(100vw,100dvh - 430px),520px)}
+ body[data-mode="3d"] main>.product-bar{bottom:62px}
+}
 html:has(#apartment3d[open]){overflow:hidden}
 #apartment3d{
  --edge:clamp(10px,2vw,28px);

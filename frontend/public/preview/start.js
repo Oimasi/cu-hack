@@ -90,7 +90,7 @@ export function mountStart({onFile,onDemo,onCreate}){
      <div id="issue" role="alert"></div><button class="primary" id="submit">Рассчитать варианты ${icon('arrow')}</button>
     </form>
     <div class="divider">Или откройте готовый план</div>
-    <div class="actions"><button id="upload">${icon('upload')}Загрузить JSON</button><button id="demo">Попробовать пример ${icon('arrow')}</button></div>
+    <div class="actions"><button id="upload">${icon('upload')}Загрузить JSON</button><button id="demo">Открыть 6 примеров ${icon('arrow')}</button></div>
     <input id="json" type="file" accept=".json,application/json" hidden>
    </div>
   </div>
