@@ -267,7 +267,13 @@ function render(enter=false){
   const firstIssue=r?.violations[0]
   const detail=firstIssue&&[...firstIssue.items.map(id=>describe(a,id)),firstIssue.message].join(' · ')
   const summary=el.querySelector('.summary')
-  summary.textContent=p?.reason||detail||''
+  summary.textContent=p?.reason?'':detail||''
+  let card=el.querySelector('.nosolve')
+  if(p?.reason&&!live){
+   if(!card){card=document.createElement('div');card.className='nosolve';el.append(card)}
+   let drawing='';if(!i){try{drawing=`<div class="nosolve-plan">${plan(a,data.result,false,false,[],-1,data.appearances)}</div>`}catch{}}
+   card.innerHTML=`${drawing}<b>${i?'Перепланировку подобрать не удалось':'Расстановку подобрать не удалось'}</b><p>${esc(p.reason)}</p><small>Что можно сделать: уберите часть мебели, сделайте комнату просторнее или передвиньте окно и дверь. Затем нажмите «Изменить план» в меню ☰.</small>`
+  }else card?.remove()
   summary.classList.toggle('warning',!!summary.textContent)
   if(active.endpoint==='interpret'&&!live&&p?.reason)return reviewPlan(fig,summary,a,i===1)
   if(three){
@@ -501,6 +507,11 @@ try{const saved=localStorage.getItem('metrazh.session');if(saved&&!location.hash
  dlg.innerHTML=`<h2>Вернуться на главную?</h2><p>Текущий проект и правки на этой странице пропадут.</p><div><button class="primary" value="stay">Остаться</button><button value="save">Скачать и выйти</button><button value="leave">Просто выйти</button></div>`
  document.body.append(dlg)
  dlg.onclick=e=>{
+  if(e.target===dlg){
+   const {left,right,top,bottom}=dlg.getBoundingClientRect()
+   if(e.clientX<left||e.clientX>=right||e.clientY<top||e.clientY>=bottom)dlg.close()
+   return
+  }
   const v=e.target.closest('button')?.value;if(!v)return
   dlg.close()
   if(v==='save'&&!$('#save').disabled)downloadJSON()
