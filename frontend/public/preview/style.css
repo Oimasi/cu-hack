@@ -210,3 +210,28 @@ section>h1,#area{position:absolute;width:1px;height:1px;overflow:hidden;clip:rec
 @media(max-width:640px){
  #wishes .pop,#help .pop,#display #panel{position:fixed;top:122px;left:10px;right:10px;width:auto;max-height:calc(100dvh - 140px)}
 }
+/* Одна строка шапки: логотип · квартира · вид · пожелания · ? · меню */
+section:has(>h1){display:none}
+header .view-controls{display:flex;align-items:center;gap:8px;margin-left:12px}
+header #display{margin-left:0}
+#display summary{width:40px;padding:0}
+#panel .menu-main,#panel #estimate-actions{display:flex;flex-direction:column;align-items:stretch;gap:4px;order:-3;padding:0 0 10px;margin:0;border-bottom:1px solid var(--line)}
+#panel #estimate-actions{order:-2;padding-top:0}
+#panel #estimate-actions:empty{display:none}
+#panel .menu-main button,#panel #estimate-actions button,#panel #view3d{display:flex;align-items:center;gap:10px;justify-content:flex-start;width:100%;height:auto;min-height:40px;padding:8px 10px;border:0;border-radius:9px;background:none;color:var(--ink);font-weight:500;font-size:14px;text-align:left;box-shadow:none}
+#panel .menu-main button:hover:not(:disabled),#panel #estimate-actions button:hover,#panel #view3d:hover{background:#edf5ef}
+#panel #view3d::after{content:'Во весь экран'}
+#panel #replay span{display:inline}
+#panel [hidden]{display:none!important}
+#panel #estimate-actions:not(:has(>:not([hidden]))){display:none}
+.phone#options{display:none!important}
+@media(max-width:640px){
+ header{display:flex!important;flex-wrap:wrap;gap:8px}
+ header .view-controls{flex:1 0 100%;margin:0;gap:6px;overflow-x:auto;scrollbar-width:none}
+ header .view-controls>*{flex:none}
+ header #display{margin-left:auto}
+ header #apartments{margin-left:auto}
+ #panel :is(#new-project,#open,#save){display:flex!important}
+ #panel #view3d{display:none!important}
+ #wishes .pop,#help .pop,#display #panel{top:112px}
+}

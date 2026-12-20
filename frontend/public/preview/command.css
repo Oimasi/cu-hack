@@ -1,37 +1,34 @@
-/* Правки словами: заметная «пилюля», закреплённая внизу экрана; ответ — облачком над ней */
-#command{position:sticky;bottom:14px;z-index:15;display:flex;flex-direction:column-reverse;align-items:center;gap:8px;padding:10px var(--pad);background:none;border:0;pointer-events:none}
-#command>*{pointer-events:auto;width:100%;max-width:720px}
-#command>div:first-child{display:flex;align-items:center;gap:6px;background:white;border:1.5px solid var(--accent);border-radius:999px;padding:6px 6px 6px 12px;box-shadow:0 14px 36px #162c2430,0 2px 6px #162c2414;transition:box-shadow .2s,transform .2s}
-#command>div:first-child:focus-within{box-shadow:0 18px 44px #162c2440,0 0 0 4px #1f6f6326}
-#command .spark{display:grid;place-items:center;width:30px;height:30px;flex:none;color:var(--accent)}
-#command select{flex:none;border:none;border-radius:999px;background:#eef4f1;color:var(--accent);font-size:13px;font-weight:600;height:34px;padding:0 10px}
-#command input{flex:1;min-width:0;border:none;font-size:16px;font-weight:400;cursor:text;color:var(--ink);padding:8px 4px;background:none}
+/* Правки словами: крупное поле, закреплённое внизу экрана; ответ — облачком над ним */
+#command{position:sticky;bottom:18px;z-index:15;display:flex;flex-direction:column-reverse;align-items:center;gap:10px;padding:14px var(--pad);background:none;border:0;pointer-events:none}
+#command>*{pointer-events:auto;width:100%;max-width:880px}
+#command select{display:none}
+#command>div:first-child{display:flex;align-items:center;gap:8px;min-height:68px;padding:8px 8px 8px 18px;border:2px solid transparent;border-radius:999px;
+ background:linear-gradient(white,white) padding-box,linear-gradient(120deg,#1f6f63,#7fc4ae 45%,#e0a96d) border-box;
+ box-shadow:0 18px 48px #162c2433,0 3px 8px #162c2412;transition:box-shadow .2s,transform .2s}
+#command>div:first-child:focus-within{box-shadow:0 22px 56px #162c2444,0 0 0 6px #1f6f631f;transform:translateY(-1px)}
+#command .spark{display:grid;place-items:center;width:34px;height:34px;flex:none;color:var(--accent)}
+#command input{flex:1;min-width:0;border:none;font-size:18px;font-weight:400;cursor:text;color:var(--ink);padding:10px 4px;background:none}
 #command input:focus{outline:none}
-#command input::placeholder{color:#7b8c85}
-#command>div:first-child button{width:42px;height:42px;padding:0;line-height:1;font-size:20px;border-radius:50%;flex:none}
-#command>div:first-child button.primary{font-size:20px}
-#command svg{vertical-align:middle}
-#command [aria-pressed=true]{background:#ffe9df;color:#a03923;border-color:#f3c3b3}
+#command input::placeholder{color:#82938c}
+#command>div:first-child button{display:grid;place-items:center;width:50px;height:50px;padding:0;border-radius:50%;flex:none;border:0;background:#eef4f1;color:var(--accent)}
+#command>div:first-child button[hidden]{display:none}
+#command>div:first-child button:hover:not(:disabled){background:#e0ece7}
+#command>div:first-child button.primary{background:var(--accent);color:white}
+#command>div:first-child button.primary:disabled{opacity:1;background:#c9d9d3}
+#command [aria-pressed=true]{background:#ffe9df!important;color:#a03923!important;animation:listen 1.2s ease-in-out infinite}
+@keyframes listen{50%{box-shadow:0 0 0 7px #f3c3b355}}
 /* ответ ассистента */
 #command-hint:empty{display:none}
-#command-hint{display:flex;flex-wrap:wrap;gap:6px 12px;width:auto!important;max-width:min(720px,100%)!important;background:#16302a;color:white;font-size:14px;line-height:1.4;padding:9px 14px;border-radius:14px;box-shadow:0 8px 24px #162c2433;overflow-wrap:anywhere}
+#command-hint{display:flex;flex-wrap:wrap;gap:6px 12px;width:auto!important;max-width:min(880px,100%)!important;background:#16302a;color:white;font-size:15px;line-height:1.45;padding:11px 16px;border-radius:16px;box-shadow:0 10px 28px #162c2438;overflow-wrap:anywhere}
 #command-hint.warning{background:#a03923}
 #command-hint span::before{content:'';display:inline-block;width:12px;height:12px;margin-right:5px;border:1px solid #fff6;border-radius:50%;background:var(--swatch);vertical-align:-2px}
-/* примеры — только когда поле в фокусе и пустое */
-#command .ideas{display:none;flex-wrap:wrap;justify-content:center;gap:6px;order:-1}
-#command:focus-within:has(input:placeholder-shown) .ideas{display:flex}
-#command:has(#command-hint:not(:empty)) .ideas{display:none!important}
-#command .ideas button{width:auto;border-radius:999px;padding:6px 12px;font-size:13px;font-weight:500;background:white;color:var(--accent);border:1px solid #c8dad4;box-shadow:0 4px 12px #162c2414}
-#command .ideas button:hover{background:#edf5ef}
+/* план, к которому относится правка */
+article.command-target figure{box-shadow:inset 0 0 0 2px #1f6f6333;border-radius:12px}
 @media(max-width:760px){
  #command{bottom:10px;padding-inline:10px}
- #command>div:first-child{border-radius:22px;flex-wrap:wrap;padding:6px}
+ #command>div:first-child{min-height:58px;padding:6px 6px 6px 14px}
  #command .spark{display:none}
- #command select{order:-1;flex:1 0 100%;height:36px;font-size:14px}
- #command input{flex:1}
+ #command input{font-size:16px}
  #command>div:first-child button{width:44px;height:44px}
+ article.command-target figure{box-shadow:none}
 }
-/* смета и предложение — тихой строкой, без отдельной плашки */
-#estimate-actions{background:none!important;border:0!important;padding-block:2px 10px!important;gap:6px!important}
-#estimate-actions button{background:none;border:1px solid transparent;color:var(--accent);font-weight:600;font-size:13px;padding:6px 10px;border-radius:999px;box-shadow:none}
-#estimate-actions button:hover{background:#edf5ef;border-color:#c8dad4}

@@ -85,7 +85,7 @@ export function createWalk({root,canvas,bar,outline,windows,blocks,cx,cy,W,D,cam
   const pad=ui('div',panel+'right:12px;bottom:12px;width:78px;height:78px;border-radius:50%;background:#ffffff70;touch-action:none;cursor:move','Движение')
   const knob=document.createElement('div');knob.style.cssText='position:absolute;inset:23px;border-radius:50%;background:#16574dd9;border:2px solid white;box-shadow:0 1px 5px #0003';pad.append(knob)
   const hint=ui('div','position:absolute;left:9px;top:9px;padding:6px 10px;border-radius:8px;background:#ffffffd9;color:#33463e;font:13px Segoe UI,sans-serif;pointer-events:none','Управление')
-  hint.textContent='WASD · Зажмите мышь для осмотра'
+  hint.textContent='WASD — ходить · мышь — осмотр · клик по мебели — взять и поставить'
   map.hidden=pad.hidden=hint.hidden=true
   function paint(){
     ctx.resetTransform();ctx.clearRect(0,0,map.width,map.height)
@@ -154,6 +154,7 @@ export function createWalk({root,canvas,bar,outline,windows,blocks,cx,cy,W,D,cam
   const key=(a,b)=>Number(keys.has(a)||keys.has(b))
   return {
     refresh,
+    get walking(){return walking},get pose(){return p},
     get entered(){return entered},get indoor(){return progress>.91},get raise(){return clamp((progress-.65)/.25,0,1)},
     update(now){
       if(!walking&&!progress)return camera

@@ -391,7 +391,7 @@ const newProject=document.createElement('button')
 newProject.id='new-project'
 newProject.textContent='Новый проект'
 newProject.onclick=()=>home.show()
-$('#apartments').before(newProject)
+$('#save').after(newProject)
 
 const menus=document.querySelectorAll('details.dropdown')
 function closeMenu(menu){
@@ -410,6 +410,6 @@ document.addEventListener('click',e=>{
  for(const menu of menus){
   if(!menu.open)continue
   if(!menu.contains(e.target))menu.open=false
-  else if(e.target.closest('nav button,#edit,#reset'))closeMenu(menu)
+  else if(e.target.closest('nav button,#edit,#reset,#open,#save,#new-project,#replay,#view3d,#estimate-actions button'))closeMenu(menu)
  }
 },true)

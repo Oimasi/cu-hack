@@ -46,21 +46,27 @@ export function setupCommand({phone,variants,names,message,editing,changeVariant
  const form=document.createElement('form')
  form.id='command';form.hidden=true
  form.innerHTML=`<div>
-  <span class="spark" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.5l1.9 5.6 5.6 1.9-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.9zM19 15l.9 2.1 2.1.9-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></svg></span>
-  <select aria-label="Вариант для правки">${variants.map((v,i)=>`<option value="${v}">${names[i]}</option>`).join('')}</select>
+  <span class="spark" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.5l1.9 5.6 5.6 1.9-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.9zM19 15l.9 2.1 2.1.9-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></svg></span>
+  <select hidden aria-label="Вариант для правки">${variants.map((v,i)=>`<option value="${v}">${names[i]}</option>`).join('')}</select>
   <input aria-label="Что изменить?" placeholder="Что изменить?" aria-describedby="command-hint" maxlength="800" autocomplete="off" required>
-  <button type="button" aria-label="Надиктовать правку" title="Надиктовать правку"><svg width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2m-7 7v4m-4 0h8"/></svg></button>
-  <button class="primary" aria-label="Применить правку" title="Применить правку">↑</button>
- </div><span id="command-hint" role="status"></span>
- <div class="ideas" aria-label="Примеры правок"><button type="button">Поставь стол у окна</button><button type="button">Добавь ещё кровать</button><button type="button">Переделай по-другому</button><button type="button">Покажи смету</button></div>`
+  <button type="button" aria-label="Надиктовать правку" title="Надиктовать правку"><svg width="21" height="21" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2m-7 7v4m-4 0h8"/></svg></button>
+  <button class="primary" aria-label="Применить правку" title="Применить правку"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button>
+ </div><span id="command-hint" role="status"></span>`
  document.querySelector('#tools').after(form)
  const [select,input,mic,send]=form.elements,status=form.querySelector('#command-hint')
- // примеры правок: по клику подставляем в поле
- form.querySelector('.ideas').onclick=e=>{const b=e.target.closest('button');if(!b)return;input.value=b.textContent;input.dispatchEvent(new Event('input',{bubbles:true}));input.focus()}
- // меняющиеся примеры в подсказке поля
- const samples=['Попросите: «поставь стол у окна»','Попросите: «кровать подальше от двери»','Попросите: «добавь ещё шкаф»','Попросите: «переделай по-другому»']
- let sample=0;input.placeholder=samples[0]
- setInterval(()=>{if(document.activeElement!==input&&!input.value){sample=(sample+1)%samples.length;input.placeholder=samples[sample]}},3500)
+ // Правка относится к плану, по которому кликнули последним; выбранный план мягко подсвечен.
+ function target(){
+  input.placeholder=matchMedia('(max-width:640px)').matches?'Что изменить? Напишите или скажите':select.value==='base'?'Что изменить без перепланировки? Например, «поставь стол у окна»':'Что изменить в перепланировке? Например, «поставь стол у окна»'
+  for(const a of document.querySelectorAll('article[data-v]'))a.classList.toggle('command-target',!form.hidden&&a.dataset.v===select.value)
+ }
+ document.querySelector('main').addEventListener('pointerdown',e=>{
+  const v=e.target.closest('article[data-v]')?.dataset.v,opt=v&&select.querySelector(`[value=${v}]`)
+  if(!opt||opt.disabled||select.value===v||!job?.work)return
+  select.value=v;drafts.get(job.work).variant=v
+  const next=drafts.get(job.work)[v]??={text:''}
+  if(next!==draft){const old=rec;rec=null;old?.abort();draft=next;paint()}
+  target()
+ })
  const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition
  mic.hidden=!Recognition
  const drafts=new WeakMap()
@@ -88,7 +94,8 @@ export function setupCommand({phone,variants,names,message,editing,changeVariant
   if(first){
    if(!drafts.has(work))drafts.set(work,{})
    const state=drafts.get(work)
-   const v=phone.variant()||state.variant||first.value
+   const remodel=select.querySelector('[value=remodel]')
+   const v=phone.variant()||state.variant||(remodel&&!remodel.disabled?'remodel':first.value)
    select.value=state.variant=select.querySelector(`[value=${v}]`).disabled?first.value:v
    next=state[select.value]??={text:''}
   }
@@ -97,6 +104,7 @@ export function setupCommand({phone,variants,names,message,editing,changeVariant
    draft=next
    if(draft)paint()
   }
+  requestAnimationFrame(target)
  }
  select.onchange=()=>{
   drafts.get(job.work).variant=select.value

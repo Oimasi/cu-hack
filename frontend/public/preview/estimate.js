@@ -198,9 +198,8 @@ function draw(){
 function mount(){
  const css=document.createElement('link')
  css.rel='stylesheet';css.href=new URL('./estimate.css',import.meta.url);document.head.append(css)
- const actions=document.createElement('div')
- actions.id='estimate-actions'
- document.querySelector('#command').after(actions)
+ let actions=document.querySelector('#estimate-actions')
+ if(!actions){actions=document.createElement('div');actions.id='estimate-actions';document.querySelector('#command').after(actions)}
  button=document.createElement('button');button.id='estimate-open';button.onclick=openEstimate
  actions.append(button)
  panel=document.createElement('dialog');panel.id='estimate';panel.setAttribute('aria-labelledby','estimate-title')

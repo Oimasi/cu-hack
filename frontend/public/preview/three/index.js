@@ -706,7 +706,7 @@ export function mount3D(container,apartment,plan,{onSelect,onMove,appearances={}
   }
   function setPlan(next,{animate=true}={}){
     if(!Array.isArray(next?.items))return
-    cancel()
+    cancel();drop(false)
     if(transition?.intro)transition=null
     for(const [id,w] of originals)w.present=!next.remove?.includes(id)
     for(const w of additions.values())w.present=false
@@ -888,6 +888,33 @@ export function mount3D(container,apartment,plan,{onSelect,onMove,appearances={}
     place(drag.piece,snap(drag.x+delta.x,cx-W/2,cx+W/2-w),snap(drag.y-delta.z,cy-D/2,cy+D/2-h))
     request()
   })
+  // Прогулка: клик по мебели — взять в руки, предмет едет перед игроком; клик ещё раз — поставить.
+  let carry=null
+  function pickUp(id){
+    const piece=pieces.find(p=>p.id===id&&p.to)
+    if(!piece)return
+    advanceMotion(Infinity)
+    const i=blocks.indexOf(piece.block);if(i>=0)blocks.splice(i,1)
+    carry={piece,x:piece.block[0],y:piece.block[1]}
+    select(id);onSelect?.(selected);follow();request()
+  }
+  function follow(){
+    if(!carry||!walk?.walking)return
+    const {piece}=carry,{x:px,y:py,yaw}=walk.pose,[,,w,h]=piece.block
+    const dist=70+Math.hypot(w,h)/2,snap=(n,min,max)=>Math.max(min,Math.min(max,Math.round(n/10)*10))
+    const nx=snap(px+Math.sin(yaw)*dist-w/2,cx-W/2,cx+W/2-w),ny=snap(py+Math.cos(yaw)*dist-h/2,cy-D/2,cy+D/2-h)
+    if(nx!==piece.block[0]||ny!==piece.block[1]){place(piece,nx,ny);renderer.shadowMap.needsUpdate=true}
+    piece.g.position.y=14
+  }
+  function drop(commit){
+    if(!carry)return
+    const {piece,x,y}=carry;carry=null
+    if(!blocks.includes(piece.block))blocks.push(piece.block)
+    if(!commit)place(piece,x,y)
+    piece.g.position.y=0
+    if(commit&&(piece.block[0]!==x||piece.block[1]!==y)){walk.refresh();onMove?.(piece.id,piece.block[0],piece.block[1])}
+    renderer.shadowMap.needsUpdate=true;request()
+  }
   function cancel(){press=null;endDrag(false)}
   listen('pointercancel',cancel);listen('lostpointercapture',cancel)
   window.addEventListener('blur',cancel,{signal:taps.signal})
@@ -895,6 +922,11 @@ export function mount3D(container,apartment,plan,{onSelect,onMove,appearances={}
     const tap=!drag?.moving&&!moved(e);press=null
     endDrag(true)
     if(!tap||!view)return
+    if(walk?.walking&&onMove){
+      if(carry){drop(true);return}
+      const hit=hitItem(canvas,scene,view,e)
+      if(hit!=null){pickUp(hit);return}
+    }
     const id=hitItem(canvas,scene,view,e)
     select(id===selected?null:id)
     onSelect?.(selected)
@@ -925,6 +957,7 @@ export function mount3D(container,apartment,plan,{onSelect,onMove,appearances={}
       else request()
     }
     view=walk.update(now)
+    follow()
     const dir=camera.position.clone().sub(controls.target).normalize()
     if(inside.visible!==walk.indoor)renderer.shadowMap.needsUpdate=true
     inside.visible=walk.indoor
@@ -972,7 +1005,7 @@ export function mount3D(container,apartment,plan,{onSelect,onMove,appearances={}
   button('Вернуть исходный вид','M3 10a9 9 0 1 1 2 8M3 4v6h6')
   setPlan(plan,{animate:false})
   walk=createWalk({root,canvas,bar,outline,windows,blocks,cx,cy,W,D,camera,controls,reduced,request,
-    onSwitch(){cancel();advanceMotion(Infinity);transition=null;renderer.shadowMap.needsUpdate=true}})
+    onSwitch(){drop(true);cancel();advanceMotion(Infinity);transition=null;renderer.shadowMap.needsUpdate=true}})
   const resize=new ResizeObserver(()=>{
     const w=root.clientWidth,h=root.clientHeight
     if(!w||!h)return
