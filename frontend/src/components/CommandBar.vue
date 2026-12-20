@@ -8,6 +8,8 @@ const props = defineProps<{ apt: Apartment }>()
 const emit = defineEmits<{ run: [actions: Action[]] }>()
 
 const text = ref('')
+const focused = ref(false)
+function onOut(e: FocusEvent) { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) focused.value = false }
 const said = ref<string[]>([])
 const missed = ref<string[]>([])
 const voiceErr = ref('')
@@ -26,7 +28,7 @@ function run(src = text.value) {
 </script>
 
 <template>
-  <div class="cmd">
+  <div class="cmd" :class="{ focused }" @focusin="focused = true" @focusout="onOut">
     <div v-if="said.length || missed.length || voiceErr" class="feedback" aria-live="polite">
       <span v-for="s in said" :key="s" class="chip chip--live">{{ s }}</span>
       <span v-for="m in missed" :key="m" class="chip chip--bad">Не понял: «{{ m }}»</span>
@@ -34,7 +36,7 @@ function run(src = text.value) {
     </div>
     <form class="bar" @submit.prevent="run()">
       <VoiceButton @text="t => (text = t)" @final="t => run(t)" @error="e => (voiceErr = e)" />
-      <input v-model="text" class="field" :placeholder="`Скажите или напишите: «${COMMAND_HINTS[0]}», «${COMMAND_HINTS[1]}»…`"
+      <input v-model="text" class="field" :placeholder="`Скажите или напишите, например «${COMMAND_HINTS[1]}»`"
              aria-label="Команда для планировки" enterkeyhint="send" />
       <button class="btn btn--primary btn--small" :disabled="!text.trim()">Сделать</button>
     </form>
@@ -54,7 +56,8 @@ function run(src = text.value) {
 }
 .field { flex: 1; min-width: 0; border: 0; background: transparent; padding: 8px 4px; font-size: 15px; }
 .field:focus { outline: none; }
-.hints { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 0 4px; }
+.hints { display: none; }
+.cmd.focused .hints { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 0 4px; }
 .hint {
   flex: none; border: 0; border-radius: 999px; padding: 4px 10px; font-size: 12.5px; cursor: pointer;
   background: rgb(251 251 248 / .8); color: var(--ink-2);

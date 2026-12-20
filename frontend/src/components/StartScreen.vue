@@ -7,6 +7,7 @@ import starter from '../../../docs/Metrazh_Start_Data/batch.json'
 import type { Apartment, Batch, Plan } from '../types'
 import Maquette from './Maquette.vue'
 import PlanBuilder from './PlanBuilder.vue'
+import PlanDrawer from './PlanDrawer.vue'
 import VoiceButton from './VoiceButton.vue'
 
 const props = defineProps<{ busy: boolean; phase: string; error: string; hasWork: boolean }>()
@@ -27,6 +28,7 @@ const heroTimer = window.setInterval(() => { heroVariant.value = ++flip % 2 ? 'r
 onBeforeUnmount(() => clearInterval(heroTimer))
 
 const mode = ref<'file' | 'words' | 'build'>('file')
+const drawn = ref<Apartment | null>(null)
 const drag = ref(false)
 const fileInput = ref<HTMLInputElement>()
 
@@ -136,7 +138,9 @@ function sendWords() {
       </div>
 
       <div v-else class="panel">
-        <PlanBuilder :busy="busy" @solve="a => emit('solve', a)" @generate="i => emit('generate', i)" />
+        <PlanDrawer v-if="!drawn" @done="a => (drawn = a)" />
+        <PlanBuilder v-else :busy="busy" :geometry="drawn" @back="drawn = null"
+                     @solve="a => emit('solve', a)" @generate="i => emit('generate', i)" />
       </div>
     </section>
   </div>

@@ -2,72 +2,20 @@
 import { computed, reactive, ref } from 'vue'
 import { CATALOG } from '../catalog'
 import { parseCommands } from '../commands'
-import type { Apartment, Furniture, Seg, Wall, Wish } from '../types'
+import type { Apartment, Furniture, Wish } from '../types'
 import PlanSvg from './PlanSvg.vue'
 import VoiceButton from './VoiceButton.vue'
 
-type Side = 'bottom' | 'top' | 'left' | 'right'
-const emit = defineEmits<{ solve: [apt: Apartment]; generate: [items: { name: string; size: [number, number]; count: number; required: boolean }[]] }>()
-defineProps<{ busy?: boolean }>()
-
-const s = reactive({
-  name: 'Моя квартира',
-  w: 620, h: 460,
-  entrySide: 'bottom' as Side, entryPos: 0.45,
-  windows: { top: 2, bottom: 0, left: 0, right: 1 } as Record<Side, number>,
-  partition: 'none' as 'none' | 'vertical' | 'horizontal',
-  partPos: 0.45, doorPos: 0.3, bearing: false,
-})
+const props = defineProps<{ busy?: boolean; geometry: Apartment }>()
+const emit = defineEmits<{
+  solve: [apt: Apartment]
+  generate: [items: { name: string; size: [number, number]; count: number; required: boolean }[]]
+  back: []
+}>()
 
 const counts = reactive<Record<string, number>>({ bed: 1, desk: 1, wardrobe: 1, armchair: 1 })
 const optional = reactive<Record<string, boolean>>({ armchair: true })
 const wishText = ref('стол у окна, кровать и стол в разных комнатах')
-
-const r10 = (v: number) => Math.round(v / 10) * 10
-const sideLen = (side: Side) => (side === 'top' || side === 'bottom' ? s.w : s.h)
-
-function seg(side: Side, a: number, b: number): Seg {
-  if (side === 'bottom') return [a, 0, b, 0]
-  if (side === 'top') return [a, s.h, b, s.h]
-  if (side === 'left') return [0, a, 0, b]
-  return [s.w, a, s.w, b]
-}
-
-const entry = computed<[number, number]>(() => {
-  const L = sideLen(s.entrySide)
-  const a = Math.min(L - 100, Math.max(10, r10(s.entryPos * (L - 90))))
-  return [a, a + 90]
-})
-
-const windows = computed<Seg[]>(() => {
-  const out: Seg[] = []
-  for (const side of ['top', 'bottom', 'left', 'right'] as Side[]) {
-    const n = s.windows[side]
-    if (!n) continue
-    const L = sideLen(side)
-    const ww = Math.min(140, r10(L / (n + 1) - 20))
-    if (ww < 60) continue
-    for (let i = 0; i < n; i++) {
-      let a = r10((L * (i + 1)) / (n + 1) - ww / 2)
-      a = Math.max(10, Math.min(L - ww - 10, a))
-      // не касаться входа
-      if (side === s.entrySide && a < entry.value[1] + 10 && a + ww > entry.value[0] - 10) continue
-      out.push(seg(side, a, a + ww))
-    }
-  }
-  return out
-})
-
-const walls = computed<Wall[]>(() => {
-  if (s.partition === 'none') return []
-  const vertical = s.partition === 'vertical'
-  const L = vertical ? s.h : s.w
-  const at = r10((vertical ? s.w : s.h) * s.partPos)
-  const d0 = Math.max(10, Math.min(L - 100, r10(s.doorPos * (L - 90))))
-  const line: Seg = vertical ? [at, 0, at, s.h] : [0, at, s.w, at]
-  const door: Seg = vertical ? [at, d0, at, d0 + 90] : [d0, at, d0 + 90, at]
-  return [{ id: 'w1', line, door, load_bearing: s.bearing }]
-})
 
 const furniture = computed<Furniture[]>(() => {
   const out: Furniture[] = []
@@ -84,12 +32,7 @@ const furniture = computed<Furniture[]>(() => {
 })
 const total = computed(() => furniture.value.length)
 
-const draft = computed<Apartment>(() => ({
-  id: 'MY', name: s.name || 'Моя квартира',
-  outline: [[0, 0], [s.w, 0], [s.w, s.h], [0, s.h]],
-  entry: seg(s.entrySide, ...entry.value),
-  windows: windows.value, walls: walls.value, furniture: furniture.value, wishes: [],
-}))
+const draft = computed<Apartment>(() => ({ ...props.geometry, furniture: furniture.value, wishes: [] }))
 
 const understood = computed(() => {
   if (!wishText.value.trim()) return { wishes: [] as Wish[], said: [] as string[], missed: [] as string[] }
@@ -112,65 +55,16 @@ function onlyFurniture() {
     name: c.name, size: [...c.size] as [number, number], count: counts[c.kind], required: !optional[c.kind],
   })))
 }
-const SIDES: [Side, string][] = [['top', 'Сверху'], ['bottom', 'Снизу'], ['left', 'Слева'], ['right', 'Справа']]
 </script>
 
 <template>
   <div class="builder">
     <div class="preview" aria-hidden="false">
       <PlanSvg :apt="draft" :plan="null" variant="base" :editable="false" />
-      <p class="dims">{{ (s.w / 100).toLocaleString('ru-RU') }} × {{ (s.h / 100).toLocaleString('ru-RU') }} м</p>
+      <button class="btn btn--small edit" @click="emit('back')">Изменить план</button>
     </div>
 
     <div class="form">
-      <fieldset>
-        <legend>Стены</legend>
-        <label class="field">Название
-          <input v-model="s.name" class="input" maxlength="60" />
-        </label>
-        <div class="two">
-          <label class="field">Ширина, см
-            <input v-model.number="s.w" class="input" type="number" min="300" max="1000" step="10" @change="s.w = Math.max(300, Math.min(1000, r10(s.w)))" />
-          </label>
-          <label class="field">Глубина, см
-            <input v-model.number="s.h" class="input" type="number" min="300" max="1000" step="10" @change="s.h = Math.max(300, Math.min(1000, r10(s.h)))" />
-          </label>
-        </div>
-        <div class="row">
-          <span class="lbl">Вход</span>
-          <div class="seg" role="group" aria-label="Стена входа">
-            <button v-for="[k, t] in SIDES" :key="k" type="button" :aria-pressed="s.entrySide === k" @click="s.entrySide = k">{{ t }}</button>
-          </div>
-        </div>
-        <input v-model.number="s.entryPos" type="range" min="0" max="1" step="0.01" aria-label="Положение входа" class="range" />
-        <div class="row wrap">
-          <span class="lbl">Окна</span>
-          <label v-for="[k, t] in SIDES" :key="k" class="win">
-            {{ t }}
-            <select v-model.number="s.windows[k]" class="input mini">
-              <option :value="0">нет</option><option :value="1">1</option><option :value="2">2</option><option :value="3">3</option>
-            </select>
-          </label>
-        </div>
-        <div class="row wrap">
-          <span class="lbl">Перегородка</span>
-          <div class="seg" role="group" aria-label="Перегородка">
-            <button type="button" :aria-pressed="s.partition === 'none'" @click="s.partition = 'none'">Нет</button>
-            <button type="button" :aria-pressed="s.partition === 'vertical'" @click="s.partition = 'vertical'">Поперёк</button>
-            <button type="button" :aria-pressed="s.partition === 'horizontal'" @click="s.partition = 'horizontal'">Вдоль</button>
-          </div>
-        </div>
-        <template v-if="s.partition !== 'none'">
-          <label class="field">Где стоит
-            <input v-model.number="s.partPos" type="range" min="0.2" max="0.8" step="0.01" class="range" />
-          </label>
-          <label class="field">Где проём
-            <input v-model.number="s.doorPos" type="range" min="0" max="1" step="0.01" class="range" />
-          </label>
-          <label class="check"><input v-model="s.bearing" type="checkbox" /> Несущая, сносить нельзя</label>
-        </template>
-      </fieldset>
-
       <fieldset>
         <legend>Мебель <span class="count">{{ total }} из 14</span></legend>
         <ul class="catalog">
@@ -209,7 +103,7 @@ const SIDES: [Side, string][] = [['top', 'Сверху'], ['bottom', 'Снизу
 <style scoped>
 .builder { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 420px); gap: 28px; align-items: start; }
 .preview { position: sticky; top: 16px; aspect-ratio: 4 / 3; background: var(--board); border-radius: var(--r-l); padding: 12px; box-shadow: var(--shadow); }
-.dims { position: absolute; left: 20px; top: 14px; margin: 0; font: 600 14px var(--font-display); color: var(--ink-2); }
+.edit { position: absolute; left: 16px; top: 14px; }
 .form { display: grid; gap: 18px; }
 fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 10px; }
 legend { font: 600 16px var(--font-display); margin-bottom: 8px; display: flex; gap: 10px; align-items: baseline; padding: 0; }

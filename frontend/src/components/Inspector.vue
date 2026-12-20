@@ -225,13 +225,7 @@ const shop = computed(() => {
           </ul>
         </section>
 
-        <p class="legend">
-          <span><span class="sw bearing" />несущая</span>
-          <span><span class="sw" />перегородка</span>
-          <span><span class="sw added" />новая</span>
-          <span><span class="sw removed" />убрать</span>
-          <span><span class="sw glass" />окно</span>
-        </p>
+
       </template>
 
       <!-- МЕБЕЛЬ -->

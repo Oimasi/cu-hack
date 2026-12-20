@@ -369,29 +369,28 @@ function exportAll() {
           </div>
 
           <template v-if="!hud && !topBox">
-            <div class="modes">
+            <div class="dock" role="toolbar" aria-label="Режимы просмотра">
               <button class="mode" @click="startTour" title="Камера сама проведёт по квартире">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18c3-7 6-10 8-10s5 3 8 10" /><circle cx="12" cy="8" r="2" /></svg>
-                Экскурсия
+                <span>Экскурсия</span>
               </button>
               <button class="mode" @click="startWalk" title="Ходите по квартире и переставляйте мебель">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="13" cy="4.5" r="2" /><path d="M10 21l2-6 3 2v4M8 12l3-4 4 2 2 3M12 15l-1-5" /></svg>
-                Прогулка
+                <span>Прогулка</span>
               </button>
               <button class="mode" :class="{ on: placing }" @click="personAt ? lookFromPerson() : startPlacing()"
-                      :title="personAt ? 'Камера на уровне глаз в этой точке' : 'Поставьте человечка на пол'">
+                      :title="personAt ? 'Камера на уровне глаз в этой точке' : 'Поставьте человечка на пол, затем смотрите его глазами'">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="6" r="3" /><path d="M7 21v-6a5 5 0 0 1 10 0v6" /></svg>
-                {{ personAt ? 'Смотреть отсюда' : 'Человечек' }}
+                <span>{{ personAt ? 'Глазами' : 'Человечек' }}</span>
               </button>
-              <button v-if="personAt" class="mode small" @click="startPlacing">Переставить</button>
-              <button class="mode small" :aria-pressed="fullWalls" @click="fullWalls = !fullWalls">
-                {{ fullWalls ? 'Стены в рост' : 'Срез стен' }}
+              <span class="sep" aria-hidden="true" />
+              <button class="mode icon" :aria-pressed="fullWalls" :title="fullWalls ? 'Срезать стены' : 'Стены в полный рост'" @click="fullWalls = !fullWalls">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10l8-5 8 5v10" /><path v-if="!fullWalls" d="M3 13h18" stroke-dasharray="2 2.5" /></svg>
+                <span class="sr-only">{{ fullWalls ? 'Срезать стены' : 'Стены в полный рост' }}</span>
               </button>
-              <button class="mode small" @click="maq?.replay()">Собрать заново</button>
-            </div>
-            <div v-if="rooms.length > 1" class="rooms" aria-label="Обзор вокруг комнаты">
-              <button v-for="(r, i) in rooms" :key="r.id" class="chip" @click="maq?.focus(r.label[0], r.label[1])">
-                Комната {{ i + 1 }}, {{ fmtArea(r.area) }}
+              <button class="mode icon" title="Собрать заново" @click="maq?.replay()">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v4h-4" /></svg>
+                <span class="sr-only">Собрать заново</span>
               </button>
             </div>
             <CommandBar class="cmdbar" :apt="st.apt" @run="runActions" />
@@ -421,7 +420,14 @@ function exportAll() {
                        :selected="sel" @move="p => onMovePlan(v, p)" @select="id => { selectItem(id); setVariant(v) }" />
             </figure>
           </div>
-          <p class="hint2">Оба плана в одном масштабе. Перетаскивайте мебель, стрелки сдвигают на 10 см, R поворачивает.</p>
+          <p class="hint2">
+            <span class="lg"><i class="sw bearing" />несущая</span>
+            <span class="lg"><i class="sw" />перегородка</span>
+            <span class="lg"><i class="sw added" />новая</span>
+            <span class="lg"><i class="sw removed" />убрать</span>
+            <span class="lg"><i class="sw glass" />окно</span>
+            <span class="tip">Один масштаб. Тяните мебель, стрелки — 10 см, R — поворот</span>
+          </p>
         </template>
       </div>
     </main>
@@ -489,15 +495,19 @@ function exportAll() {
 @keyframes spin { to { transform: rotate(360deg); } }
 .errbox { position: absolute; top: 52px; left: 14px; right: 200px; padding: 12px 14px; border-radius: var(--r-m); background: var(--signal-soft); color: #8e2414; font-size: 14px; }
 
-.modes { position: absolute; top: 14px; right: 14px; display: grid; gap: 6px; justify-items: end; }
-.mode {
-  display: inline-flex; align-items: center; gap: 8px; border: 0; border-radius: 999px; padding: 8px 14px 8px 10px;
-  background: rgb(251 251 248 / .92); box-shadow: var(--shadow); font-weight: 600; font-size: 13.5px; cursor: pointer;
+.dock {
+  position: absolute; top: 14px; right: 14px; display: flex; align-items: center; gap: 2px; padding: 4px;
+  border-radius: 999px; background: rgb(251 251 248 / .92); box-shadow: var(--shadow); backdrop-filter: blur(8px);
 }
-.mode svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.mode {
+  display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 999px; padding: 7px 12px 7px 9px;
+  background: transparent; font-weight: 600; font-size: 13px; cursor: pointer; color: var(--ink);
+}
+.mode svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .mode:hover, .mode.on { background: var(--ink); color: var(--board); }
-.mode.small { font-size: 12.5px; padding: 5px 12px; font-weight: 500; box-shadow: none; background: rgb(251 251 248 / .7); }
-.mode.small:hover { background: var(--ink); color: var(--board); }
+.mode.icon { padding: 7px; }
+.mode.icon[aria-pressed='true'] { background: var(--paper-2); }
+.sep { width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
 .rooms { position: absolute; top: 14px; left: 14px; display: flex; flex-wrap: wrap; gap: 6px; max-width: 50%; }
 .rooms .chip { border: 0; cursor: pointer; background: rgb(251 251 248 / .85); }
 .rooms .chip:hover { background: var(--ink); color: var(--board); }
@@ -512,7 +522,13 @@ function exportAll() {
 .twin figcaption b { font: 600 14px var(--font-display); }
 .twin :deep(svg.plan) { flex: 1; min-height: 0; }
 .reason { color: var(--signal); margin: 0; font-size: 14px; }
-.hint2 { position: sticky; bottom: 0; margin: 0; padding: 8px 14px; font-size: 12.5px; color: var(--ink-2); background: var(--board); }
+.hint2 { position: sticky; bottom: 0; margin: 0; padding: 8px 14px; font-size: 12px; color: var(--ink-2); background: var(--board); display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; }
+.tip { margin-left: auto; color: var(--ink-3); }
+.sw { display: inline-block; width: 16px; height: 4px; background: var(--ink); vertical-align: middle; margin-right: 6px; border-radius: 2px; }
+.sw.bearing { height: 7px; background: repeating-linear-gradient(45deg, #3b4146 0 3px, #8a9298 3px 5px); }
+.sw.added { background: var(--cobalt); height: 5px; }
+.sw.removed { background: repeating-linear-gradient(90deg, var(--signal) 0 5px, transparent 5px 8px); }
+.sw.glass { background: var(--glass); }
 
 @media (max-width: 1100px) {
   .ws {
@@ -529,9 +545,9 @@ function exportAll() {
   .ws { padding: 8px; gap: 10px; }
   .stage { height: 82svh; }
   .twin { grid-template-columns: 1fr; }
-  .modes { top: auto; bottom: 128px; right: 10px; }
-  .mode { font-size: 12.5px; padding: 6px 12px 6px 8px; }
-  .mode.small { display: none; }
+  .dock { top: auto; bottom: 122px; right: 50%; transform: translateX(50%); }
+  .mode span:not(.sr-only) { display: none; }
+  .mode { padding: 8px; }
   .rooms { max-width: calc(100% - 28px); }
   .acts .btn { padding: 0 10px; }
   .tools .seg button { padding-inline: 10px; }

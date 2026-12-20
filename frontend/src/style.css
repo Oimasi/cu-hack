@@ -98,7 +98,8 @@ h1, h2, h3 { font-family: var(--font-display); font-weight: 600; letter-spacing:
   box-shadow: 0 2px 8px rgb(0 0 0 / .08);
 }
 .scene-tag--entry { background: var(--cobalt); color: #fff; }
-.scene-tag--room { font-family: var(--font-display); font-weight: 500; }
+.scene-tag--room { font-family: var(--font-display); font-weight: 500; pointer-events: auto; cursor: pointer; transition: background .15s, color .15s; }
+.scene-tag--room:hover { background: var(--ink); color: var(--board); }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }

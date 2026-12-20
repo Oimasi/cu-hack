@@ -604,6 +604,8 @@ export class MaquetteScene {
       const el = document.createElement('div')
       el.className = 'scene-tag scene-tag--room'
       el.textContent = fmtArea(r.area)
+      el.title = 'Облететь эту комнату'
+      el.addEventListener('click', () => this.focus(r.label[0], r.label[1]))
       const obj = new CSS2DObject(el)
       obj.position.set(this.wx(r.label[0]), 0.02, this.wz(r.label[1]))
       this.shell.add(obj)
