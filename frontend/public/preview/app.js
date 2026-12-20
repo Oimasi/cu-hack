@@ -30,7 +30,7 @@ function progress(){
   b.title=[a.id,a.name].filter(Boolean).join(' · ')||'Новая квартира'
   if(state!=='Готово')b.title+=' · '+state
   b.setAttribute('aria-label',b.title)
-  b.querySelector('span').textContent=a.id||'Проект'
+  b.querySelector('span').textContent=j.endpoint?'Проект':a.id||'Проект'
   b.querySelector('small').textContent=a.name||''
   b.setAttribute('aria-busy',!!j.phase||(!j.work&&!j.error))
   if(j===active){
@@ -73,7 +73,11 @@ async function run(list,edited){
    },endpoint)
    if(signal.aborted)return
    const apartment=data.apartment||a
-   if(data.apartment){j.input=apartment;j.retry=apartment;$('#notice').textContent=data.warnings?.join(' ')||''}
+   if(data.apartment){
+    j.input=apartment;j.retry=apartment
+    const notes=data.warnings||[]
+    if(notes.length)$('#notice').innerHTML=`<details><summary>Проверить допущения · ${notes.length}</summary><ul>${notes.map(t=>`<li>${esc(t)}</li>`).join('')}</ul></details>`
+   }
    if(!j.original)j.original={a:apartment,...data}
    j.dirty=j.original.a!==apartment;j.work=structuredClone({a:apartment,...data})
   }catch(e){if(signal.aborted)return;j.error=message(e)}
@@ -89,7 +93,7 @@ async function start(file,endpoint,body){
    if(!endpoint&&(batch.version!==1||batch.unit!=='cm'||batch.grid!==10||!Array.isArray(a)||!a.length||a.length>10||a.some(x=>typeof x?.id!=='string'||!x.id.trim())||new Set(a.map(x=>x.id)).size!==a.length))throw Error('Нужен batch.json версии 1: от 1 до 10 квартир с разными ID, сетка 10 см.')
    home.hide()
   controller?.abort();controller=new AbortController();$('#notice').textContent=''
-   jobs=a.map(input=>({input,endpoint,source:endpoint?'Мой проект':file?.name||''}))
+    jobs=a.map(input=>({input,endpoint,source:file?.name||''}))
   $('#apartments').hidden=jobs.length<2
   $('nav').replaceChildren(...jobs.map(j=>{
     const b=document.createElement('button');b.innerHTML='<span></span><small></small>';b.onclick=()=>choose(j);return b

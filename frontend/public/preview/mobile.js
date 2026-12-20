@@ -6,7 +6,7 @@ export function mobile({move,finish,undo,dirty,changed,dragging}){
  $('#panel').insertAdjacentHTML('afterbegin',`<div class="phone" id="plans" role="group" aria-label="Перепланировка">
   <button data-plan="base" aria-pressed="true">До</button><button data-plan="remodel" aria-pressed="false">После</button>
  </div>`)
- $('#tools').insertAdjacentHTML('beforeend',`<button hidden class="phone" id="restore">Отменить ход</button><div class="phone" id="pad">
+ $('#tools').insertAdjacentHTML('beforeend',`<button hidden class="phone" id="restore">Отменить ход</button><div hidden class="phone" id="pad">
   <div id="arrows"><button data-key="ArrowUp" aria-label="Вверх">↑</button><button data-key="ArrowLeft" aria-label="Влево">←</button><span>10 см</span><button data-key="ArrowRight" aria-label="Вправо">→</button><button data-key="ArrowDown" aria-label="Вниз">↓</button></div>
   <div id="actions"><button data-key="r">↻ Повернуть</button><button id="undo">Отменить ход</button><button id="done" class="primary">Готово</button></div>
  </div>`)
@@ -22,6 +22,7 @@ export function mobile({move,finish,undo,dirty,changed,dragging}){
   node.before(place);return {node,place}
  })
  function layout(){
+  for(const node of document.querySelectorAll('.phone,#settings'))node.style.display=narrow.matches?'':'none'
   for(const {node,place} of controls){
    if(narrow.matches)settings.append(node)
    else place.after(node)
@@ -71,11 +72,12 @@ export function mobile({move,finish,undo,dirty,changed,dragging}){
   show,variant:()=>narrow.matches?variant:null,
   update(active,it){
    job=active
+   $('#pad').hidden=!narrow.matches||!it
    if(!job)return
    if(job.work&&!history.has(job.work))history.set(job.work,{base:[],remodel:[]})
    stack=history.get(job.work)?.[variant]||[]
    $('#undo').disabled=!stack.length
-   $('#restore').hidden=!!it||!!job.live||!stack.length
+   $('#restore').hidden=!narrow.matches||!!it||!!job.live||!stack.length
    const data=job.live||job.work,r=data?.reports[variant],issue=data?.fail?.[variant]||r?.violations[0]?.message
    $('#details').hidden=!$('#reports').childElementCount
    $('#details').textContent=issue?'Подробнее о проблеме':r?.wishes.length?`Пожелания: ${r.wishes.filter(w=>w.met).length} из ${r.wishes.length} · Отчёт`:'Проверка плана'

@@ -5,6 +5,7 @@ from fastapi import FastAPI
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
+from coordination import router as coordination_router
 from geometry import validate
 from interpret import Description, Interpretation, extract_with_warnings
 from models import Apartment, Check, Generated, Report, Selection, Solution
@@ -18,6 +19,7 @@ app = FastAPI(
     swagger_ui_oauth2_redirect_url="/api/docs/oauth2-redirect",
     redoc_url=None,
 )
+app.include_router(coordination_router)
 
 
 class Health(BaseModel):
