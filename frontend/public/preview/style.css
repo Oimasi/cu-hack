@@ -270,3 +270,9 @@ main article{animation:fadeup .45s ease both}
 #panel #edit:hover:not(:disabled),#panel #reset:hover{background:#edf5ef}
 #panel #edit:disabled{opacity:.4}
 #panel #estimate-open,#panel #estimate-open *{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+.nosolve{margin:14px 16px 0;padding:18px 20px;border-radius:14px;background:white;border:1px solid var(--line);box-shadow:0 6px 20px #162c2412;display:grid;gap:8px}
+.nosolve b{font-size:16px;color:var(--ink)}
+.nosolve p{margin:0;color:#8a4a1c;background:#fff4e8;border-radius:10px;padding:10px 12px;line-height:1.4;font-size:14px}
+.nosolve small{color:#54685f;line-height:1.45;font-size:13px}
+.nosolve-plan{max-height:220px;display:grid;place-items:center;overflow:hidden;border-radius:10px;background:#f4f6f2}.nosolve-plan svg{max-height:220px;width:100%;height:auto}

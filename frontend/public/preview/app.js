@@ -226,7 +226,13 @@ function render(enter=false){
   const firstIssue=r?.violations[0]
   const detail=firstIssue&&[...firstIssue.items.map(id=>describe(a,id)),firstIssue.message].join(' · ')
   const summary=el.querySelector('.summary')
-  summary.textContent=p?.reason||detail||''
+  summary.textContent=p?.reason?'':detail||''
+  let card=el.querySelector('.nosolve')
+  if(p?.reason&&!live){
+   if(!card){card=document.createElement('div');card.className='nosolve';el.append(card)}
+   let drawing='';if(!i){try{drawing=`<div class="nosolve-plan">${plan(a,data.result,false,false,[],-1,data.appearances)}</div>`}catch{}}
+   card.innerHTML=`${drawing}<b>${i?'Перепланировку подобрать не удалось':'Расстановку подобрать не удалось'}</b><p>${esc(p.reason)}</p><small>Что можно сделать: уберите часть мебели, сделайте комнату просторнее или передвиньте окно и дверь. Затем нажмите «Изменить план» в меню ☰.</small>`
+  }else card?.remove()
   summary.classList.toggle('warning',!!summary.textContent)
   if(active.endpoint==='interpret'&&!live&&p?.reason)return reviewPlan(fig,summary,a,i===1)
   if(three){
