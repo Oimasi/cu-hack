@@ -136,8 +136,112 @@ export function furnish(name,width,depth,parent,{box,round,group,mesh,ball,taper
     b(chrome,0,67,-29,49,3,2,1)
     for(const x of [-21,-13,13,21])r(steel,x,81,-28,3,4).rotation.x=Math.PI/2
     b(black,0,81,-27,15,7,2,.8)
-  }else if(/мойк|кухонный остров|барная стойка/i.test(name)){
-    const bar=/барная/i.test(name),sink=/мойк/i.test(name),w=sink?80:bar?160:180,d=sink?60:bar?50:90,h=bar?108:90
+  }else if(/банкетк/i.test(name)){
+    const sofa=/диван/i.test(name),back=sofa||/ресторан/i.test(name)
+    const velvet=(sofa?'#98443e':back?'#23594e':'#bf7043')+':linen'
+    const w=sofa?180:back?150:120,d=sofa?76:back?65:46
+    size(w,d)
+    legs(w/2-9,d/2-8,20,brass,4)
+    b(walnut,0,23,0,w-6,13,d-6,3);b(brass,0,29,0,w-5,2,d-5,1)
+    const span=w-(sofa?24:0),n=sofa?3:2
+    for(let i=0;i<n;i++)b(velvet,span*((i+.5)/n-.5),38,back?-8:0,span/n-.6,18,d-(back?16:0),7)
+    if(back){
+      b(velvet,0,62,d/2-6,w,71,12,5)
+      const count=Math.round(span/14)
+      for(let i=0;i<count;i++){
+        b(velvet,span*((i+.5)/count-.5),72,d/2-14,span/count,55,14,6).rotation.x=.1
+      }
+      if(sofa)for(const s of both){
+        b(velvet,s*84,49,-5,12,42,65,6)
+        cushion(g,'#f3d9aa:linen',s*61,64,5,34,38,16).rotation.set(.28,s*.38,s*.15)
+      }
+    }else for(const s of both)r(velvet,s*50,55,0,9,43).rotation.x=Math.PI/2
+  }else if(/шкаф[- ]витрина/i.test(name)){
+    size(160,40)
+    const frame='#503729:wood',swatches=['#ad5b42','#dba664','#e8d2ae','#64877c','#40545b']
+    b(black,0,5,0,150,10,34);b(frame,0,28,0,160,38,40,2)
+    for(const s of both){
+      drawer(s*39,28,-18,76,34,frame)
+      b(frame,s*78,118,0,4,144,40)
+      b(brass,s*75,118,-19,2,144,2)
+    }
+    b('#dbc9ae',0,118,18,153,144,3)
+    for(let i=0;i<4;i++){
+      const y=48+46*i
+      b(i===3?frame:'#ede3d2',0,y,0,155,4,39,1);b(brass,0,y,-19,155,2,2)
+      if(i===3)break
+      for(let j=0;j<5;j++){
+        const x=(j-2)*29,c=swatches[(j+i*2)%5]
+        if(i===1){
+          orb(c,x,y+14,0,10,13,10);r(c,x,y+28,0,5,9);r(brass,x,y+32,0,5.4,2)
+        }else{
+          b(c,x,y+18,5,24,32,4,1).rotation.x=.28
+          b(walnut,x,y+4,0,25,4,12,1)
+        }
+        b(cream,x,y+2.6,-11,11,1,6)
+      }
+    }
+    const pane=b('#afd5dd',0,117,-18,150,134,1)
+    pane.material=Object.assign(pane.material.clone(),{transparent:true,opacity:.14,depthWrite:false})
+    pane.castShadow=false
+    b(brass,0,117,-19,2,134,2)
+    for(const s of both)b(brass,s*4,106,-19,2,19,2,1)
+  }else if(/барная стойка|стойка (выдачи|хостес|консультанта)|касса/i.test(name)){
+    const bar=/барная/i.test(name),pickup=/выдачи/i.test(name),host=/хостес/i.test(name),cash=/касса/i.test(name)
+    const w=bar?220:pickup?180:host?85:cash?120:150,h=bar||host?108:pickup?90:cash?96:80
+    const front=bar?'#38534a':host?'#803d32':pickup?'#9b603a:wood':cash?'#324d59':'#bb9268:wood'
+    size(w,70)
+    b(black,0,5,0,w-16,10,50);b(brass,0,10,0,w-9,3,57,1)
+    finish(b(front,0,(h+5)/2,1,w-8,h-16,58,4))
+    if(bar||host){
+      for(let x=6-w/2;x<=w/2-6;x+=6)finish(r(front,x,(h+5)/2,-28,2.7,h-18))
+    }else for(const s of both)b(brass,s*w*.16,(h+5)/2,-28,1.3,h-17,1)
+    b(brass,0,h-6,0,w-5,2,63,1);b(host?'#373836':'#e5dac6',0,h-2.5,0,w,5,70,2)
+    if(bar){
+      b(brass,0,19,-34,w-20,2,2,1)
+      for(const s of both)b(brass,s*94,19,-30,2,2,8)
+      b(steel,-39,h+3,0,74,6,47,2);b(black,-39,h+21,13,72,36,19,3)
+      b(chrome,-39,h+34,0,76,18,42,4);b(black,-39,h+34,-21,68,10,2,1)
+      for(const x of [-55,-23]){
+        r(chrome,x,h+22,-11,6,7);b(black,x+8,h+22,-15,21,3,3,1).rotation.y=.38
+        for(const dx of [-5,0,5])r(dx?cream:gold,x+dx,h+34,-22,1.4,1).rotation.x=Math.PI/2
+        mug(x,h+6,-11)
+        for(const z of [-8,8])r(cream,x,h+48,z,5,10)
+      }
+      for(const [x,c,height] of [[48,'#315047',30],[64,'#80402a',26],[80,'#537968',34]]){
+        r(c,x,h+height/2,9,6,height);r(cream,x,h+11,9,6.1,10)
+        r(c,x,h+height+4,9,2.5,9);r(brass,x,h+height+9,9,2.7,3)
+      }
+      for(const x of [30,53,76]){r(cream,x,h+1,-13,9,2);mug(x,h+2,-13)}
+    }else if(pickup){
+      for(const s of both)b(brass,s*82,h+24,15,3,48,3)
+      b(walnut,0,h+48,14,172,4,31,2)
+      for(const x of [-56,0,56]){
+        b(ink,x,h+2,-9,48,4,36,2);r(cream,x,h+5,-9,15,3)
+        orb(chrome,x,h+6,-9,14,11,14);r(brass,x,h+18,-9,2.5,4)
+        for(let i=0;i<4;i++)r(cream,x,h+51+i*2,14,13,1.6)
+      }
+    }else if(host){
+      book(8,h,-7);plant(g,-24,h,14)
+      r(black,28,h+1,19,7,2);orb(brass,28,h+3,19,6,5,6);r(brass,28,h+9,19,1.6,3)
+    }else{
+      const x=cash?-20:-35
+      b(steel,x,h+2,9,28,4,18,2);b(steel,x,h+15,10,6,28,5,1)
+      b(black,x,h+29,6,46,30,4,2).rotation.x=.16
+      b('#467582',x,h+29.4,3.8,42,26,.6).rotation.x=.16
+      b(ink,x,h+1,-14,36,2,13,1)
+      for(let i=0;i<3;i++)b(steel,x,h+2.2,-18+4*i,31,.5,2)
+      if(cash){
+        b(black,27,h+8,15,23,16,19,3);b(cream,27,h+18,14,14,7,1).rotation.x=.3
+        b(ink,26,h+6,-14,15,12,23,3);b('#88ccc2',26,h+12,-9,12,1,9)
+        for(const dx of [-4,0,4])for(let i=0;i<3;i++)b(i===2?sage:chrome,26+dx,h+12,-16-i*3,3,1,2)
+      }else{
+        book(23,h,-10);plant(g,56,h,15)
+        for(let i=0;i<5;i++)b([clay,cream,gold,sage,blue][i],8+i*6,h+1+i*.35,17,14,2,19,1).rotation.y=.15*i
+      }
+    }
+  }else if(/мойк|кухонный остров/i.test(name)){
+    const sink=/мойк/i.test(name),w=sink?80:180,d=sink?60:90,h=90
     size(w,d)
     b(ink,0,5,0,w-16,10,d-16)
     b(oak,0,(h-7)/2,1,w-8,h-27,d-10,1)
@@ -146,18 +250,10 @@ export function furnish(name,width,depth,parent,{box,round,group,mesh,ball,taper
     const n=sink?2:4
     for(let i=0;i<n;i++){
       const x=(i-(n-1)/2)*(w-9)/n
-      finish(b(bar?walnut:sage,x,(h+6)/2,5-d/2,(w-9)/n-1,h-15,3,.8))
+      finish(b(sage,x,(h+6)/2,5-d/2,(w-9)/n-1,h-15,3,.8))
       b(brass,x,h-14,2.5-d/2,16,1.6,2.4,.6)
     }
-    if(bar){
-      b('#916045:wood',0,h-2,0,w,4,d,1.8)
-      b(brass,0,19,-24,145,2,2,1)
-      for(const s of both){
-        b(brass,s*70,19,-20,2,2,8)
-        mug(s*49,h,0)
-      }
-      plant(g,0,h,0)
-    }else{
+    {
       const x=sink?-10:-47
       // Recess the bowl below four countertop sections rather than painting a dark rectangle.
       for(const s of both){

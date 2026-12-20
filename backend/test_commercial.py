@@ -3,19 +3,14 @@ from pathlib import Path
 from time import monotonic
 
 import geometry
-import pytest
 from commercial import arrange
 from layouts import proposals
 from models import Apartment
 
 
 def examples():
-    path = Path(__file__).parents[1] / 'frontend/public/preview/commercial.js'
-    if not path.exists():
-        pytest.skip('Commercial examples are in the frontend checkout')
-    source = path.read_text('utf8')
-    for block in source.split('const apt')[1:]:
-        data, _ = json.JSONDecoder().raw_decode(block.split(' = ', 1)[1])
+    path = Path(__file__).with_name('commercial_cases.json')
+    for data in json.loads(path.read_text('utf8')):
         yield Apartment.model_validate(data).model_dump()
 
 

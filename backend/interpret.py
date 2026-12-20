@@ -208,10 +208,11 @@ def clarify(source: Description) -> Clarification:
 
 def _request(source: Description, prompt: str, *, timeout: int, tokens: int) -> dict:
     provider = os.getenv('METRAZH_PROVIDER', 'dslab')
-    if provider not in ('dslab', 'openai'):
+    keys = {'dslab': 'DSLAB_API_KEY', 'openai': 'OPENAI_API_KEY', 'cliproxy': 'CLIPROXY_API_KEY'}
+    if provider not in keys:
         raise failure(503, 'unconfigured', 'Неизвестный сервис распознавания.')
-    openai = provider == 'openai'
-    key = os.getenv('OPENAI_API_KEY' if openai else 'DSLAB_API_KEY', '').strip()
+    openai = provider != 'dslab'
+    key = os.getenv(keys[provider], '').strip()
     if not key:
         raise failure(503, 'unconfigured', 'Распознавание не настроено на сервере.')
     with _lock:
@@ -228,7 +229,7 @@ def _request(source: Description, prompt: str, *, timeout: int, tokens: int) -> 
         answers = [a.model_dump() for a in source.answers]
         parts.append({'type': 'text', 'text': json.dumps({'answers': answers}, ensure_ascii=False)})
     if openai:
-        url = 'https://api.openai.com/v1/responses'
+        url = 'http://127.0.0.1:18317/v1/responses' if provider == 'cliproxy' else 'https://api.openai.com/v1/responses'
         content = [{'type': 'input_text', 'text': part['text']} if part['type'] == 'text' else
                    {'type': 'input_image', 'image_url': part['image_url']['url']} for part in parts]
         payload = {'model': 'gpt-6.3-astra', 'instructions': prompt, 'store': False,

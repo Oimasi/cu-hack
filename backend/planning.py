@@ -8,6 +8,8 @@ from geometry import validate
 from layouts import proposals
 from meeting import arrange_group
 from commercial import arrange
+import restaurant
+import showroom
 from photo import preserve
 from models import Apartment, Selection
 from solver import place
@@ -33,6 +35,10 @@ def generate_apartment(selection: Selection) -> Apartment:
 
 
 def best_plan(apt: dict, variant: str, emit=None):
+    if len(apt['furniture']) == 14 and len(apt['walls']) == 1:
+        grouped_plan = restaurant.best(apt, variant) or showroom.best(apt, variant)
+        if grouped_plan:
+            return grouped_plan
     base = variant == 'base'
     if not base:
         # Перегородки могут исчезнуть, поэтому сравниваем только с внешним контуром.

@@ -51,6 +51,25 @@ def test_invalid_plan(monkeypatch, source, args):
     assert error.value.status_code == 502
 
 
+def test_local_gateway(monkeypatch, source):
+    monkeypatch.setenv('METRAZH_PROVIDER', 'cliproxy')
+    monkeypatch.setenv('CLIPROXY_API_KEY', 'local-only')
+
+    def reply(request, **kwargs):
+        assert request.full_url == 'http://127.0.0.1:18317/v1/responses'
+        assert request.get_header('Authorization') == 'Bearer local-only'
+        data = json.loads(request.data)
+        assert data['model'] == 'gpt-6.3-astra' and data['reasoning']['effort'] == 'low'
+        return response('{"questions":[]}')
+
+    monkeypatch.setattr(interpret, 'urlopen', reply)
+    assert interpret.clarify(source).questions == []
+    monkeypatch.delenv('CLIPROXY_API_KEY')
+    with pytest.raises(HTTPException) as error:
+        interpret.clarify(source)
+    assert error.value.status_code == 503
+
+
 def test_no_fallback(monkeypatch, source):
     monkeypatch.delenv('OPENAI_API_KEY')
     with pytest.raises(HTTPException) as error:
