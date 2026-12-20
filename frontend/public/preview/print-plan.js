@@ -1,4 +1,5 @@
 import {rooms} from './zones.js'
+import {seats,inSwing} from './seat-layout.js'
 
 const ink='#293032',thin='#646e70'
 const box=([x,y,X,Y],p=0)=>[Math.min(x,X)-p,Math.min(y,Y)-p,Math.max(x,X)+p,Math.max(y,Y)+p]
@@ -33,7 +34,10 @@ function symbol(c,{name,size:[w,h]},{x,y,angle=0},finish,structure,u){
  function circle(x,y,r){c.beginPath();c.arc(x,y,r,0,2*Math.PI);c.stroke()}
  const n=Math.max(1,Math.round(w/65)),step=w/n
  const soft=/диван|кресл|стул|банкетк/i.test(name)
- if(/ламп|торшер|светильник/i.test(name)){
+ if(name==='seat'){
+  rect(2,2,w-4,h-2,7);rect(0,0,w,7,3)
+  if(width===48)for(const x of [0,w-4])rect(x,10,4,h/2,2)
+ }else if(/ламп|торшер|светильник/i.test(name)){
   const r=Math.min(w,h)/2
   circle(w/2,h/2,r);circle(w/2,h/2,r*.65)
  }else{
@@ -148,6 +152,13 @@ export async function planImage({a,plan,appearances,wallColor,variant='base',for
   obstacles.push([it.x,it.y,it.x+(turned?h:w),it.y+(turned?w:h)])
   symbol(c,f,it,appearances?.[it.id],structure,u)
  }
+ const chairBoxes=[]
+ if(furniture)for(const seat of seats(a,selected)){
+  const {x,y,size}=seat
+  chairBoxes.push([x,y,x+size[0],y+size[1]])
+  symbol(c,{name:'seat',size},seat,null,structure,u)
+ }
+ obstacles.push(...chairBoxes)
  c.strokeStyle=wallColor||ink;c.lineWidth=20*u
  c.beginPath();for(const p of a.outline)c.lineTo(...p)
  c.closePath();c.stroke()
@@ -180,6 +191,7 @@ export async function planImage({a,plan,appearances,wallColor,variant='base',for
    const inside=c.isPointInPath(floor,(l+r)/2,(b+t)/2);c.restore()
    if(!inside)continue
    for(const reverse of [false,true]){
+    if(chairBoxes.some(rect=>inSwing(rect,d,side,reverse)))continue
     const hx=reverse?X:x,hy=reverse?Y:y
     let cost=0
     for(const [L,B,R,T] of obstacles){

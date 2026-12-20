@@ -9,14 +9,26 @@ async function post(path,data,signal){
 }
 export async function solve(a,signal,event,endpoint='solve'){
  if(endpoint==='interpret'&&a.image){
-  try{return await stream(a,signal,event,endpoint)}catch(error){
+  let recognized
+  try{
+   recognized=await stream(a,signal,event,endpoint)
+   if(recognized.result.base.items||recognized.result.remodel.items)return recognized
+   throw Error(recognized.result.base.reason)
+  }catch(error){
    if(signal.aborted||error.code==='too_large')throw error
    const {drawingDraft}=await import('./drawing-draft.js')
-   const apartment=await drawingDraft(a.image)
-   if(!apartment||signal.aborted)throw error
+   const area=a.text?.match(/(\d{1,3}(?:[.,]\d+)?)\s*(?:м²|м2|кв\.?\s*м)/i)
+   const apartment=await drawingDraft(a.image,{...recognized?.apartment,...area&&{area:Number(area[1].replace(',','.'))}})
+   if(signal.aborted)throw error
+   if(!apartment){if(recognized)return recognized;throw error}
+   if(recognized){
+    apartment.furniture=recognized.apartment.furniture.map(f=>({...f,required:false}))
+    apartment.wishes=recognized.apartment.wishes
+   }
    event({type:'apartment',apartment})
    const data=await stream(apartment,signal,event,'custom')
-   return {...data,apartment,warnings:['Черновик построен по линиям изображения. Размеры и двери приблизительные. Проверьте стены и добавьте окна и мебель через «Изменить план».']}
+   if(!data.result.base.items&&recognized)return recognized
+   return {...data,apartment,warnings:['Черновик построен по линиям изображения. Размеры и двери приблизительные. Проверьте стены, окна и мебель через «Изменить план».']}
   }
  }
  return stream(a,signal,event,endpoint)

@@ -14,10 +14,10 @@ const browser=await chromium.launch({channel:'chrome'})
 try {
   const page=await browser.newPage({viewport:{width:390,height:844}})
   const src=readFileSync(new URL('./drawing-draft.js',import.meta.url),'base64')
-  const run=url=>page.evaluate(async ([src,url])=>{
+  const run=(url,hints)=>page.evaluate(async ([src,url,hints])=>{
     const {drawingDraft}=await import('data:text/javascript;base64,'+src)
-    return drawingDraft(url)
-  },[src,url])
+    return drawingDraft(url,hints)
+  },[src,url,hints])
   const [blank,grid,example]=await page.evaluate(()=>{
     const canvas=document.createElement('canvas'), ctx=canvas.getContext('2d')
     canvas.width=600; canvas.height=400
@@ -55,4 +55,11 @@ try {
   const width=Math.max(...draft.outline.map(([x])=>x))
   assert.ok(Math.abs(draft.walls[0].line[0]/width-.3)<.02)
   assert.ok(Math.abs(draft.entry[0]/width-.54)<.03)
+  const scaled=await run(example,{area:60})
+  assert.deepEqual(scaled.outline,[[0,0],[1000,0],[1000,600],[0,600]])
+  const hints={outline:scaled.outline,entry:[0,200,0,290],windows:[[200,600,450,600],[1000,100,1000,250]]}
+  const mapped=await run(example,hints)
+  assert.deepEqual(mapped.entry,hints.entry)
+  assert.deepEqual(mapped.windows,[[310,600,450,600],hints.windows[1]])
+  assert.deepEqual(await run(example,{area:-10}),draft)
 } finally { await browser.close() }

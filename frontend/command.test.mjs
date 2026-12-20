@@ -2,9 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 test('Правки состава затрагивают только «После» и применяются целиком', async () => {
- const input={},hint={classList:{toggle(){}}}
+ const input={},hint={classList:{toggle(){}},append(){}}
  const form={elements:[input,{setAttribute(){}},{}],querySelector:()=>hint}
- globalThis.document={head:{append(){}},createElement:t=>t==='form'?form:{},querySelector:()=>({after(){}})}
+ globalThis.document={head:{append(){}},createElement:t=>t==='form'?form:{setAttribute(){}},querySelector:()=>({after(){}})}
  globalThis.window={}
  const {setupCommand}=await import('./public/preview/command.js')
  const piece=(id,name=id,w=100)=>({id,name,size:[w,60],required:true})

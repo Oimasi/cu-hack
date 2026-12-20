@@ -30,8 +30,9 @@ export function navigation(outline,blocks){
 
 export function createWalk({root,canvas,bar,outline,windows,blocks,cx,cy,W,D,camera,controls,reduced,request,onSwitch}){
   const {free,move,edges}=navigation(outline,blocks)
-  const left=cx-W/2,top=cy+D/2,items=blocks.filter(b=>b[4]),walls=[...edges,...blocks.filter(b=>!b[4])]
+  const left=cx-W/2,top=cy+D/2
   function aim(x,y){
+    const items=blocks.filter(b=>b[4]),walls=[...edges,...blocks.filter(b=>!b[4])]
     let best=-1,yaw=0
     for(let i=0;i<24;i++){
       const a=i*Math.PI/12

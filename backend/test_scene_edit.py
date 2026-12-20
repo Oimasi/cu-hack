@@ -62,7 +62,7 @@ def test_remodel_context_and_correction():
 def test_entry_passage():
     source = Command(**example())
     result = apply_scene(source, scene(move(1, 80, 10)))
-    assert result['plan']['items'][0]['y'] == 60
+    assert result['plan']['items'][0]['y'] == 90  # Full entry swing, not just the 60 cm passage.
     assert validate(source.apartment.model_dump(), 'base', result['plan'])['valid']
 
 

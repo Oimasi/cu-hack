@@ -12,6 +12,8 @@ def _options(floor, item, bounds, target, improve, deadline):
     cells = floor.clipped_box(left, bottom, right, top) & floor.furnishable
     width, depth = (n // STEP for n in item['size'])
     role = _role(item)
+    if 'тумб' in item['name'].casefold():
+        role = ''
     if any(s in item['name'].casefold() for s in ('кух', 'гарнитур', 'kitchen', 'холодильник', 'комод')):
         role = 'wardrobe'
     tx, ty, angle = (left+right-width)/2, (bottom+top-depth)/2, 0
@@ -51,6 +53,8 @@ def _options(floor, item, bounds, target, improve, deadline):
                 side = int(scores[1] > scores[0])
                 facing = rotation + 180*side
                 score += scores[side]
+                if target and role == 'wardrobe':
+                    score -= 8*max(0, distance-10)
                 clearance = fronts[side]
                 if role == 'bed':
                     for strip in floor.strips(x, y, w, h, not rotation, SIDE, cells):
@@ -68,6 +72,7 @@ def best(apt: dict, room_boxes, placements, *, improve=False):
     if not validate(apt, 'base', {'items': []}, partial=True)['valid']:
         return None
     floor = _Floor(apt, {})
+    floor.furnishable &= ~floor.swings
     targets = {p['id']: p for p in placements if isinstance(p, dict) and isinstance(p.get('id'), str)
                and p.get('angle') in (0, 90, 180, 270) and all(
                    type(p.get(k)) in (int, float) and -100 <= p[k] <= 2100 for k in ('x', 'y'))}
@@ -86,7 +91,10 @@ def best(apt: dict, room_boxes, placements, *, improve=False):
             return True
         candidates = options[i]
         if improve and occupied:
-            candidates = sorted(candidates, key=lambda c: 120*bool(c[2] & reserved or c[3] & occupied)-c[0])
+            # A bedside or coffee table can sit in its companion's clearance.
+            name = group[i]['name'].casefold()
+            penalty = 0 if any(s in name for s in ('прикроват', 'журнальн', 'гарнитур')) else 18
+            candidates = sorted(candidates, key=lambda c: penalty*bool(c[2] & reserved or c[3] & occupied)-c[0])
         for _, pos, mask, clearance in candidates:
             if monotonic() >= deadline:
                 return False

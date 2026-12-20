@@ -1,3 +1,5 @@
+import {seats} from './seat-layout.js'
+
 const ink='#283331', linen='#fffaf1'
 export const isLamp=name=>/светильник|ламп[аыуеой]|торшер|ночник|lamp/i.test(name)
 export function meetingKind(name){
@@ -9,7 +11,13 @@ export const esc=value=>String(value).replaceAll('&','&amp;').replaceAll('<','&l
 const rect=(x,y,w,h,c,r=2)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${c}"/>`
 const line=(d,c=ink,w=2,extra='')=>`<path d="${d}" stroke="${c}" stroke-width="${w}" fill="none" ${extra}/>`
 const repeat=(n,f)=>Array.from({length:n},(_,i)=>f(i)).join('')
-function item(a,{id,x,y,angle},index,bad,chosen,after,finish){
+function chair({x,y,angle,size:[s]}){
+ const desk=s===48
+ return `<g class="seat" transform="translate(${x+s/2} ${y+s/2}) rotate(${angle}) translate(${-s/2} ${-s/2})">`+
+  rect(3,3,s-6,s-4,desk?'#939b9e':'#9ab5a5',9)+rect(1,1,s-2,8,desk?'#505b60':'#876947',4)+
+  (desk?repeat(2,i=>rect(1+i*(s-6),14,5,22,'#434b50',2)):'')+'</g>'
+}
+function item(a,{id,x,y,angle=0},index,bad,chosen,after,finish,chairs){
  const {size:[w,h],name}=a.furniture.find(f=>f.id===id)
  const kind=meetingKind(name)||[[/банкетк/i,'booth'],[/барный стул/i,'barSeat'],[/барная стойка|стойка (выдачи|хостес)/i,'counter'],[/односпал/i,'S'],[/кроват/i,'B'],[/кресл/i,'A'],[/стул|стуль/i,'officeChair'],[/диван/i,'C'],[/обед|кухонный стол/i,'T'],[/стол|парт[аы]/i,'D'],[/пианино|фортепиано/i,'P'],[/стеллаж|полк/i,'R'],[/комод|тумб/i,'K']].find(([re])=>re.test(name))?.[1]
  const [bw,bh]=({S:[90,200],B:[160,200],A:[80,80],C:[200,90],T:[140,80],D:[Math.max(120,w),60],P:[150,70],R:[90,40],K:[100,50]})[kind]||[Math.max(30,w),Math.max(30,h)]
@@ -53,9 +61,12 @@ function item(a,{id,x,y,angle},index,bad,chosen,after,finish){
  default:s+=repeat(3,i=>rect(4+i*(w-8)/3,4,(w-8)/3,h-8,tint||'#e2c7a5')+line(`M${6+i*(w-8)/3} 6l${(w-8)/3-4} ${h-12}m0 -${h-12}l-${(w-8)/3-4} ${h-12}`,'#ad8e6e',1.2))
  }
  return s+`<rect x="3" y="3" width="${w-6}" height="${h-6}" fill="url(#light${after})" stroke="none" rx="6"/>`}
+ const dx=x+(angle===90?h:angle===180?w:0),dy=y+(angle===180?h:angle===270?w:0)
+ // Keep seats inside the draggable group, undoing its initial pose only.
+ const children=chairs.filter(c=>c.id===id).map(chair).join('')
  const content=draw(bw,bh)
  const title=esc(`${kind==='conference'?name:finish?.product?.name||name} · ${w} × ${h} см · ${id}`)
- return `<g class="item ${bad?'bad':''} ${chosen?'chosen':''}" data-i="${index}" tabindex="0" role="button" aria-label="${title}" transform="translate(${x+(angle===90?h:angle===180?w:0)} ${y+(angle===180?h:angle===270?w:0)}) rotate(${angle})" stroke="#625e54" stroke-width="1.6"><title>${title}</title><g transform="scale(${w/bw} ${h/bh})">${content}</g><rect class="hit" width="${w}" height="${h}" fill="transparent" stroke="none"/></g>`
+ return `<g class="item ${bad?'bad':''} ${chosen?'chosen':''}" data-i="${index}" tabindex="0" role="button" aria-label="${title}" transform="translate(${dx} ${dy}) rotate(${angle})" stroke="#625e54" stroke-width="1.6"><title>${title}</title>${children?`<g transform="rotate(${-angle}) translate(${-dx} ${-dy})">${children}</g>`:''}<g transform="scale(${w/bw} ${h/bh})">${content}</g><rect class="hit" width="${w}" height="${h}" fill="transparent" stroke="none"/></g>`
 }
 function segment([x,y,X,Y],draw){return `<g transform="translate(${x} ${y}) rotate(${x===X?90:0})">${draw(X-x+Y-y)}</g>`}
 function door(d,side=1,color=ink){return segment(d,n=>`<g transform="scale(1 ${side})">${line(`M0 0V${n}`,color,4)+line(`M0 ${n}A${n} ${n} 0 0 0 ${n} 0`,color,1.8)}</g>`)}
@@ -68,13 +79,14 @@ export const metres=cm=>(cm/100).toFixed(2).replace('.',',')+' м'
 export function plan(a,r,after,mini=false,bad=[],chosen=-1,appearances){
  const W=Math.max(...a.outline.map(p=>p[0])),H=Math.max(...a.outline.map(p=>p[1])),[ex,ey,X]=a.entry
  const {items=[]}=(after?r.remodel:r.base)||{},{remove=[],add=[]}=r.remodel||{}
+ const chairs=mini?[]:seats(a,{items,remove:after?remove:[],add:after?add:[]})
  const size=Math.max(W,H)/35, pad=mini?24:Math.ceil(56+size*1.35)
  const dim=n=>line(`M0 10V54M${n} 10V54M-8 42H${n+8}M-6 36l12 12M${n-6} 36l12 12`,'#63736e',1.4)+`<text x="${n/2}" y="-50" transform="scale(1 -1)" font-family="Consolas,monospace" font-size="${size}" text-anchor="middle" fill="#40524c">${metres(n)}</text>`
  const defs=`<defs><pattern id="oak${after}" width="220" height="40" patternUnits="userSpaceOnUse"><rect width="220" height="40" fill="#f2e7d6"/><path d="M0 20H220V40H0V20M90 0V20" fill="#ebdecc" stroke="#dacbb5" stroke-width=".8"/>${repeat(16,i=>line(`M0 ${i*2.5}q40 ${i%5-2} 100 0t120 0`,'#b8996f33',.55))}</pattern></defs>`
  const light=`<defs><linearGradient id="light${after}" x2="25%" y2="100%"><stop stop-color="#71411a" stop-opacity=".19"/><stop offset=".35" stop-color="#fff" stop-opacity=".02"/><stop offset="1" stop-color="#fff" stop-opacity=".24"/></linearGradient></defs>`
  const svg=`<svg viewBox="${-pad} ${-pad} ${W+2*pad} ${H+2*pad}">${mini?'':defs+light}<g transform="translate(0 ${H}) scale(1 -1)">
  <polygon pathLength="1" points="${a.outline.join(' ')}" fill="${mini?'#e7eae5':`url(#oak${after})`}" stroke="var(--wall,#283331)" stroke-width="${mini?32:19}"/>
- ${mini?'':`<g class="furn">${items.map((it,i)=>item(a,it,i,bad.includes(it.id),chosen===i,after,appearances?.[it.id])).join('')}</g>`}
+ ${mini?'':`<g class="furn">${items.map((it,i)=>item(a,it,i,bad.includes(it.id),chosen===i,after,appearances?.[it.id],chairs)).join('')}</g>`}
  <g class="structure">${a.walls.map(w=>wall(w,after&&remove.includes(w.id)?'del':'')).join('')}${after?add.map(w=>wall(w,'add')).join(''):''}
  ${a.windows.map(d=>segment(d,n=>rect(0,-11,n,22,'#f9f9f6',0)+line(`M0 -6H${n}M0 6H${n}M${n/2} -6v12`,'#517982',3)+line(`M0 0H${n}`,'#a4ced3',7))).join('')}
  ${segment(a.entry,n=>rect(0,-11,n,22,'#f9f9f6',0))}${door(a.entry,ex===X?(ex?1:-1):(ey?-1:1))}

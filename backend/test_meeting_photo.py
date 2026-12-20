@@ -69,3 +69,41 @@ def test_generic_living_room_is_not_a_meeting():
     apt['name'] = 'Гостиная'
     apt['furniture'][0]['name'] = 'Большой стол'
     assert identify_group(apt) is None
+
+
+def test_full_side_rows_leave_access_beside_one_end_chair():
+    for vertical in (True, False):
+        apt = room(460, 600, (140, 340)) if vertical else room(600, 460, (340, 140))
+        apt['entry'] = [190, 600, 280, 600] if vertical else [600, 190, 600, 280]
+        for i in range(8, 13):
+            apt['furniture'].append(dict(apt['furniture'][1], id=str(i)))
+        plan = arrange_group(apt, 'base', {}, monotonic()+0.12)
+        assert plan and geometry.validate(apt, 'base', plan)['valid']
+        table, *chairs = plan['items']
+        assert sorted([sum(c['angle'] == angle for c in chairs) for angle in range(0, 360, 90)]) == [1, 2, 5, 5]
+        for c in chairs:
+            x, y = c['x'] - table['x'], c['y'] - table['y']
+            w, h = apt['furniture'][0]['size']
+            assert {0: 0 <= x <= w-60 and y == -70, 180: 0 <= x <= w-60 and y == h+10,
+                    90: 0 <= y <= h-60 and x == w+10, 270: 0 <= y <= h-60 and x == -70}[c['angle']]
+            across = c['x' if vertical else 'y']
+            assert across+60 <= 190 or across >= 280 or c['y' if vertical else 'x'] <= 450
+
+
+def test_desk_is_not_a_shared_table_even_in_meeting_room():
+    apt = room(460, 600, (140, 340))
+    apt['name'] = 'Переговорная'
+    apt['furniture'][0]['name'] = 'Рабочий стол'
+    assert identify_group(apt) is None
+
+
+def test_excess_seats_are_identified_without_resizing_measured_table():
+    apt = room(700, 500, (240, 100))
+    for i in range(8, 13):
+        apt['furniture'].append(dict(apt['furniture'][1], id=str(i)))
+    plan = arrange_group(apt, 'base', {}, monotonic()+0.12)
+    solution = dict(result=dict(base=plan), reports={})
+    notes = preserve(apt, plan['items'], solution)
+    assert '10 из 13' in notes[0] and 'вне группы: 3' in notes[0]
+    assert apt['furniture'][0]['size'] == [240, 100]
+    assert solution['reports']['base']['valid'] and len(solution['result']['base']['items']) == 14

@@ -1,6 +1,49 @@
 import {CanvasTexture,CylinderGeometry,MeshBasicMaterial,MeshStandardMaterial,PlaneGeometry} from './three.min.js'
 import {isLamp} from '../plans.js'
 
+// Undo the table's clearance inset; keep the chair attached throughout lift/turn animations.
+export function seatAt(g,table,{x,y,angle,size:[w,d]}){
+  const [width,depth]=angle%180?[d,w]:[w,d]
+  const dx=x+width/2-table.x,dz=-y-depth/2-table.z
+  const a=table.angle*Math.PI/180,c=Math.cos(a),s=Math.sin(a)
+  g.position.set((dx*c-dz*s)/table.sx,0,(dx*s+dz*c)/table.sz)
+  g.rotation.y=(angle-table.angle)*Math.PI/180
+  g.scale.set(1/table.sx,1,1/table.sz)
+  return [x,y,width,depth,'seat']
+}
+
+export function chair(g,w,d,office,{box,round,mesh,taper,cushion,oak,sage,walnut}){
+  const frame='#41494e:metal',cloth=office?'#708486:linen':sage+':linen'
+  if(office){
+    round(g,frame,0,23,0,3,40)
+    for(let i=0;i<5;i++){
+      const a=i*Math.PI*.4,span=Math.min(w,d)*.42,x=Math.sin(a)*span,z=Math.cos(a)*span
+      box(g,frame,x/2,7,z/2,4,3,span,1).rotation.y=a
+      round(g,frame,x,3,z,3,6)
+    }
+    box(g,frame,0,41,0,w*.78,4,d*.78,2)
+    cushion(g,cloth,0,46,-2,w*.88,10,d*.86)
+    box(g,frame,0,67,d*.41,w*.79,49,4,2).rotation.x=.075
+    cushion(g,cloth,0,70,d*.34,w*.86,45,9).rotation.x=.1
+    for(const s of [-1,1]){
+      box(g,frame,s*w*.42,53,0,3,24,5,1)
+      box(g,frame,s*w*.42,65,0,5,4,d*.49,2)
+    }
+  }else{
+    for(const s of [-1,1]){
+      for(const j of [-1,1]){
+        const leg=mesh(g,taper,walnut,s*(w/2-5),21,j*(d/2-5))
+        leg.scale.set(2.5,42,2.5);leg.rotation.set(-j*.065,0,Math.PI+s*.065)
+      }
+      box(g,oak,s*(w/2-6),61,d/2-5,3.5,40,4,1.5).rotation.x=.08
+    }
+    box(g,oak,0,42,0,w,4,d,2)
+    cushion(g,cloth,0,46,-3,w-1,8,d-6)
+    box(g,oak,0,78,d/2-3,w,16,5,2.5).rotation.x=.08
+    cushion(g,cloth,0,78,d/2-6,w-5,13,4).rotation.x=.08
+  }
+}
+
 // Centimetres, front at -Z. Scale only the model, never the pick rim or walk bounds.
 export function furnish(name,width,depth,parent,{box,round,group,mesh,ball,taper,plant,cushion,oak,cream,ink,brass,sage,clay,walnut}){
   const steel='#526065:metal',chrome='#c6cdca:metal',black='#20272a',blue='#35667b',gold='#ecb34c',both=[-1,1]

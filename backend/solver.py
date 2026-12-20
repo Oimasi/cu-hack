@@ -81,6 +81,7 @@ class _Candidate(NamedTuple):
     clearance: int
     seat_access: int
     approaches: tuple
+    chairs: int
 
 
 def _conversation(sofa, size, chair, chair_size):
@@ -132,6 +133,19 @@ class _Floor:
         self.entry = self.squares & (low | high)
         self.gates = [(low, shift) for _, door in walls for low, _, shift in [self.landings(door)]]
         self.doors = [self.line(apartment['entry']), *(door for _, door in walls)]
+        self.swings = 0
+        for i, (x, y, a, b) in enumerate(self.doors):
+            radius = a - x + b - y
+            # plans.js hinges at the first endpoint. Entry swings inward.
+            inside = not i and floor & self.box(x, y, 1, 1)
+            for d in range(radius):
+                span = int((radius*radius - d*d - 1)**0.5) + 1
+                if x == a:
+                    left = x if inside else x - span
+                    self.swings |= self.clipped_box(left, y+d, left+span, y+d+1)
+                else:
+                    bottom = y - span if not i and not inside else y
+                    self.swings |= self.clipped_box(x+d, bottom, x+d+1, bottom+span)
         self.windows = [self.line(window) for window in apartment["windows"]]
         windows = self.edges(self.windows)
         self.window_edges = windows
@@ -251,6 +265,33 @@ class _Floor:
             mask = self.box(a, b, u, v) if a >= 0 and b >= 0 and a+u <= self.width else 0
             yield 0 if mask & ~cells else mask
 
+    def chairs(self, role, x, y, w, h, angle):
+        if role not in ('desk', 'dining'):
+            return 0
+        vertical = angle % 180 == 90 if role == 'desk' else h > w
+        length = h if vertical else w
+        if role == 'desk':
+            depth, centers, sides = SIDE, (length*2,), (angle in (0, 270),)
+        else:
+            depth, centers, sides = 5, (length, 3*length), (False, True)
+            if length < 2*depth:
+                return -1
+        mask = 0
+        for center in centers:
+            # Quarter-cell centers; round the two outside edges outwards.
+            start = (center - 2*depth)//4
+            end = (center + 2*depth + 3)//4
+            for positive in sides:
+                if vertical:
+                    left, bottom, u, v = x + (w if positive else -depth), y+start, depth, end-start
+                else:
+                    left, bottom, u, v = x+start, y + (h if positive else -depth), end-start, depth
+                if left < 0 or bottom < 0 or left+u > self.width or bottom+v > self.height:
+                    return -1
+                mask |= self.box(left, bottom, u, v)
+        room = next((r for r in self.rooms if r & self.box(x, y, 1, 1)), 0)
+        return -1 if mask & (~room | self.swings) else mask
+
     def walk_length(self, free, start, end, limit):
         reached = free & start
         p = self.pitch
@@ -283,7 +324,7 @@ class _Floor:
                 return
             if w > self.width or h > self.height:
                 continue
-            starts = self.starts(self.furnishable, w, h, self.closed)
+            starts = self.starts(self.furnishable & ~self.swings, w, h, self.closed)
             v, f = self.contact
             v, f = _shift_intersection(v, h, p), _shift_intersection(f, w, 1)
             touches = v, v >> w, f, f >> (h * p)
@@ -374,7 +415,7 @@ class _Floor:
                             left, right = self.strips(x, y, w, h, axis, SIDE, cells)
                             clearance = left | right
                             if left and right:
-                                contact += 320 if role == 'bed' else 85
+                                contact += 400 if role == 'bed' else 85
                                 if role == 'bed':
                                     # Allow a 60 cm wardrobe plus 80 cm in front of it.
                                     if angle:
@@ -434,8 +475,15 @@ class _Floor:
                             for a, b, u, v in self.windows:
                                 gap = max(a - x - w, x - u, b - y - h, y - v, 0)
                                 contact -= max(0, (12 if role == 'piano' else 7) - gap) * 24
-                        yield _Candidate(x, y, facing, room, self.box(x, y, w, h),
-                                         blocked, access, gates, sight, contact, clearance, seat_access, approaches)
+                        chairs = self.chairs(role, x, y, w, h, facing)
+                        if chairs < 0 and role == 'desk':
+                            facing = (facing + 180) % 360
+                            chairs = self.chairs(role, x, y, w, h, facing)
+                            approaches = ((south, west, north, east)[facing // 90],)
+                            clearance = tuple(self.strips(x, y, w, h, angle, SIDE, cells))[facing // 180]
+                        if chairs >= 0:
+                            yield _Candidate(x, y, facing, room, self.box(x, y, w, h),
+                                             blocked, access, gates, sight, contact, clearance, seat_access, approaches, chairs)
 
     def reachable(self, free, chosen):
         reached = free & self.entry
@@ -460,6 +508,7 @@ class _State(NamedTuple):
     rooms: int
     relations: int
     sight: tuple
+    chairs: int = 0
 
 
 def place(apartment: dict, variant: str, changes: dict, deadline: float, validate: callable, emit=None,
@@ -480,10 +529,12 @@ def place(apartment: dict, variant: str, changes: dict, deadline: float, validat
     wishes = apartment["wishes"]
     near = Counter(wish["items"][0] for wish in wishes if wish["type"] == "near_window")
     exclusive = [set(wish["items"]) for wish in wishes if wish["type"] == "exclusive_room"]
+    # Include the four 50 cm chairs when ordering pieces by area.
     items = sorted((item for item in apartment["furniture"] if max(item["size"]) >= SIDE * STEP),
                    key=lambda item: (not item["required"], -near[item["id"]],
                                       not any(item['id'] in group for group in exclusive),
-                                      -item["size"][0] * item["size"][1], item["id"]))
+                                      -item["size"][0] * item["size"][1] - (4*50*50 if _role(item) == 'dining' else 0),
+                                      item["id"]))
 
     roles = [_role(item) for item in items]
     beds = {i['id'] for i, r in zip(items, roles) if r == 'bed'}
@@ -667,7 +718,7 @@ def place(apartment: dict, variant: str, changes: dict, deadline: float, validat
             for i, c in enumerate(candidates):
                 if i % 32 == 0 and monotonic() >= deadline:
                     break
-                if c.occupied & state.occupied:
+                if (c.occupied | c.chairs) & (state.occupied | state.chairs):
                     continue
                 free = state.free & ~c.blocked
                 if (not c.access & free or not floor.entry & free
@@ -703,7 +754,8 @@ def place(apartment: dict, variant: str, changes: dict, deadline: float, validat
                 bucket = (rooms, c.x // 8, c.y // 8)
                 if bucket not in proposed or rank > proposed[bucket].rank:
                     sight = state.sight + ((weight, c.sight),) if c.sight else state.sight
-                    proposed[bucket] = _State(rank, state.chosen + (c,), occupied, free, rooms, relations, sight)
+                    proposed[bucket] = _State(rank, state.chosen + (c,), occupied, free, rooms, relations, sight,
+                                              state.chairs | c.chairs)
 
         beam = []
         for state in nlargest(BEAM * 4, proposed.values(), key=lambda s: s.rank):

@@ -1,4 +1,11 @@
-export async function drawingDraft(url){
+function area(points){
+  return Math.abs(points.reduce((sum,[x,y],i)=>{
+    const [u,v]=points[(i+1)%points.length]
+    return sum+x*v-y*u
+  },0))/2
+}
+
+export async function drawingDraft(url,hints){
   if(!/^data:image\/(png|jpe?g|webp);base64,/i.test(url))return null
   const image=new Image()
   image.src=url
@@ -75,8 +82,16 @@ export async function drawingDraft(url){
     const gap=runs[i][0]-runs[i-1][1]
     if(gap>long*.055&&gap<long*.125)gaps.push(gap)
   }
-  // Without a dimension label, use a typical 90 cm opening or a 10 m long side.
-  const scale=gaps.length?90/gaps.sort((a,b)=>a-b)[Math.floor(gaps.length/2)]:1000/long
+  const valid=(p,n)=>Array.isArray(p)&&p.length===n&&p.every(v=>Number.isFinite(v)&&v>=0&&v<=2000)
+  const outline=hints?.outline
+  const source=Array.isArray(outline)&&outline.length>=4&&outline.length<=10200&&outline.every(p=>valid(p,2))?outline:null
+  const target=Number.isFinite(hints?.area)&&hints.area>0?hints.area*10000:source&&area(source)
+  // Short gaps often measure only part of a door. Limit their influence on
+  // a typical 10 m span; a narrow footprint need not imply a longer flat.
+  const gap=gaps.sort((a,b)=>a-b)[Math.floor(gaps.length/2)]
+  const estimate=gap?(3*1000/long+80/gap)/4:1000/long
+  const scale=target?Math.sqrt(target/area(corners)):estimate
+  if(!(scale>0&&scale*long<=2005))return null
   const walls=[]
   while(walls.length<12){
     let best=null
@@ -124,9 +139,47 @@ export async function drawingDraft(url){
     }
     return best
   }
-  const entry=boundary.map(opening).filter(Boolean).sort((a,b)=>a.score-b.score)[0]
   const partitions=walls.map((w,i)=>({id:`W${i+1}`,load_bearing:false,line:segment(w),door:opening(w)?.line}))
-  if(!entry||partitions.some(w=>!w.door))return null
-  return {id:'drawing',name:'Черновик по чертежу',outline:corners.map(point).reverse(),entry:entry.line,
-    windows:[],walls:partitions,furniture:[],wishes:[]}
+  if(partitions.some(w=>!w.door))return null
+  const bounds=[grid(width),grid(height)]
+  if(Math.max(...bounds)>2000)return null
+  const extents=source&&bounds.map((_,i)=>Math.max(...source.map(p=>p[i])))
+  const edges=boundary.map(segment)
+  const reserved=partitions.map(w=>w.line),windows=[]
+  function project(line,door=false){
+    if(!extents||!valid(line,4))return null
+    const i=line[0]===line[2]?1:0,j=1-i
+    if(line[j]!==line[j+2]||line[i]>=line[i+2]||!extents[i]||!extents[j])return null
+    const snap=k=>10*Math.round(line[k]*bounds[k%2]/extents[k%2]/10)
+    const pos=snap(j),start=snap(i),end=snap(i+2)
+    let best=null
+    for(const edge of edges){
+      const fixed=edge[j]
+      if(fixed!==edge[j+2]||Math.abs(fixed-pos)>bounds[j]*.08)continue
+      let spans=[[edge[i],edge[i+2]]]
+      for(const other of [...reserved,...windows]){
+        if(other[j]>fixed||other[j+2]<fixed)continue
+        spans=spans.flatMap(([a,b])=>[[a,Math.min(b,other[i]-10)],[Math.max(a,other[i+2]+10),b]]).filter(([a,b])=>b>a)
+      }
+      for(const [a,b] of spans){
+        const lo=Math.max(a,start),hi=Math.min(b,end)
+        if(hi<=lo||b-a<(door?90:60))continue
+        const s=door?Math.max(a,Math.min(b-90,10*Math.round((start+end-90)/20))):lo
+        const t=door?s+90:hi
+        if(t-s<60)continue
+        const score=hi-lo-Math.abs(fixed-pos)
+        if(!best||score>best.score)best={score,line:i?[fixed,s,fixed,t]:[s,fixed,t,fixed]}
+      }
+    }
+    return best?.line
+  }
+  const entry=project(hints?.entry,true)??boundary.map(opening).filter(Boolean).sort((a,b)=>a.score-b.score)[0]?.line
+  if(!entry)return null
+  reserved.push(entry)
+  if(Array.isArray(hints?.windows))for(const window of hints.windows.slice(0,100)){
+    const line=project(window)
+    if(line)windows.push(line)
+  }
+  return {id:'drawing',name:'Черновик по чертежу',outline:corners.map(point).reverse(),entry,
+    windows,walls:partitions,furniture:[],wishes:[]}
 }

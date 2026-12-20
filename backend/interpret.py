@@ -17,6 +17,7 @@ from drawing_rooms import DRAWING_PROMPT, build
 from models import Apartment, Generated, Model
 from photo import PHOTO_PROMPT
 from photo_access import seat_access
+from photo_intent import workstations
 from photo_scene import SCENE_PROMPT, perspective
 from rooms import design
 
@@ -104,7 +105,7 @@ PROMPT = '''Извлеки данные квартиры из текста ил�
 Начало снизу слева, X вправо, Y вверх. Для прямоугольника A×B первая величина по X, вторая по Y.
 Контур против часовой стрелки, без повторения первой точки. Сохрани реальные размеры до 2000×2000 см.
 Не обрезай и не масштабируй квартиру. Если она больше, верни {"error":"too_large"}.
-Вход и окна на контуре. Отрезки [x1,y1,x2,y2] вправо или вверх. До 3 внутренних стен вида
+Вход и окна на контуре. Отрезки [x1,y1,x2,y2] вправо или вверх. До 12 внутренних стен вида
 {"id":"w1","line":[300,0,300,450],"door":[300,120,300,210],"load_bearing":true}.
 Существующий план сохраняй, неопределённые стены считай несущими. Если задана новая квартира с нуля
 и пользователь просит разделить её или разрешает спроектировать комнаты, добавь поле design_rooms (число 2–4),
@@ -151,7 +152,13 @@ PHOTO_DRAFT = '''\nДля фото помещения или плана пост
 «Стоит у окна» — факт для placements, не пожелание. «Хочу перенести к окну» — пожелание near_window,
 не меняй из-за него исходные placements. В wishes только явно запрошенные условия, иначе [].
 Для фото помещения не подбирай типовую мебель даже при отсутствии списка. Неизвестные окна и стены — [].
-Для постороннего изображения верни {"error":"not_apartment"}, не подменяй его типовой комнатой.'''
+Для постороннего изображения верни {"error":"not_apartment"}, не подменяй его типовой комнатой.
+Только для перспективного фото: явная просьба изменить состав важнее сохранения видимых предметов.
+Если вместо общего стола нужны отдельные рабочие места, верни в корне work_seats — число людей
+до ограничения (по запросу, иначе по стульям). В furniture вместо общего стола дай каждому рабочий
+стол и стул с разными id, до 14 предметов всего. В warnings укажи, сколько мест из скольких учтено,
+если не все. В placements сохрани удачные пары рядом, стул лицом к своему столу; не переставляй
+ради отличия. Не выдавай координаты старого стола за новые. При запрете замены сохрани состав.'''
 ESTIMATES = '''\nРазрешено оценить все неизвестные параметры, даже не затронутые вопросами.
 Сохрани конкретные ответы, замеры и видимые предметы. Все допущения укажи в warnings.'''
 RETRY = '''\nДля черновика не нужны точные замеры. Если контур неясен, оцени прямоугольник по габаритам
@@ -210,7 +217,11 @@ def _drawing(obj):
 
 def extract_with_warnings(source: Description) -> Extraction:
     allowed = _delegated(source)
-    prompt = PROMPT + (PHOTO_PROMPT + SCENE_PROMPT + PHOTO_DRAFT + DRAWING_PROMPT if source.image else '')
+    prompt = PROMPT
+    if source.image:
+        prompt = ('''Сначала определи вид изображения. Для чертежа сверху обязателен формат drawing,
+а для перспективной фотографии интерьера — формат perspective. Не смешивай схемы.
+''' + DRAWING_PROMPT + '\nТолько для перспективной фотографии:\n' + PROMPT + PHOTO_PROMPT + SCENE_PROMPT + PHOTO_DRAFT)
     if source.answers:
         prompt += ANSWERS
         if not source.image and not allowed:
@@ -249,12 +260,15 @@ def extract_with_warnings(source: Description) -> Extraction:
         count = obj.pop('design_rooms', None)
         if view == 'perspective':
             from photo_scene import omit_decor, repair_openings, snap_scene
+            seats = obj.pop('work_seats', None)
             rounded = snap_scene(obj, placements)
         apartment = Apartment(id=uuid4().hex, **obj)
         if view == 'perspective':
             omitted = omit_decor(apartment, source)
+            intent_notes = workstations(apartment, source, placements, seats)
             access_notes = seat_access(apartment, source)
             placements, notes = perspective(apartment, placements)
+            notes.extend(intent_notes)
             notes.extend(access_notes)
             notes.extend(omitted)
             notes.extend(repair_openings(apartment, source, known))

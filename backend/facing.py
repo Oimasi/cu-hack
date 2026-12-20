@@ -25,6 +25,7 @@ def orient(apt, plan):
     catalog = {f['id']: f for f in apt['furniture']}
     free = floor.floor
     boxes = []
+    seats = {}
     for item in plan['items']:
         f = catalog[item['id']]
         x, y = (item['x'] - floor.x0) // STEP, (item['y'] - floor.y0) // STEP
@@ -33,6 +34,9 @@ def orient(apt, plan):
             w, h = h, w
         free &= ~floor.box(x, y, w, h)
         boxes.append((f, x, y, w, h))
+        mask = floor.chairs(_role(f), x, y, w, h, item['angle'])
+        if mask > 0:
+            seats[item['id']] = mask
 
     items = []
     vertical, horizontal = floor.solid
@@ -54,5 +58,16 @@ def orient(apt, plan):
         }
         step = 90 if chair and w == h else 180
         angles = ((item['angle'] + delta) % 360 for delta in range(0, 360, step))
+        if role == 'desk':
+            available = free
+            for key, mask in seats.items():
+                if key != item['id']:
+                    available &= ~mask
+            options = {a: floor.chairs(role, x, y, w, h, a) for a in angles}
+            angles = [a for a, mask in options.items() if not mask & ~available]
+            if not angles:
+                continue
         result['angle'] = max(angles, key=lambda a: _space(*fronts[a], free, SIDE))
+        if role == 'desk':
+            seats[item['id']] = options[result['angle']]
     return {**plan, 'items': items}

@@ -106,11 +106,16 @@ def test_relocate(monkeypatch):
 
 def test_add_rearranges_only_if_needed(monkeypatch):
     body = dict(example(), text='добавь ещё кровать')
-    body['apartment'].update(outline=[[0,0],[400,0],[400,260],[0,260]], walls=[], windows=[],
+    body['apartment'].update(outline=[[0,0],[400,0],[400,290],[0,290]], walls=[], windows=[],
                              furniture=[dict(id='B', name='Кровать', size=[200,200], required=True)])
-    body['plan']['items'] = [dict(id='B', x=100, y=60, angle=180)]
+    body['plan']['items'] = [dict(id='B', x=100, y=90, angle=180)]
     data = edit(monkeypatch, body, action='add', items=[dict(item=1)]).json()
     assert data['report']['valid'] and sorted(p['x'] for p in data['plan']['items']) == [0,200]
+    assert next(p for p in data['plan']['items'] if p['x'] == 0)['y'] == 90
+    # A 60 cm passage alone cannot accommodate the 90 cm entry door.
+    body['apartment']['outline'] = [[0,0],[400,0],[400,260],[0,260]]
+    body['plan']['items'][0].update(x=200, y=60)
+    assert not edit(monkeypatch, body, action='add', items=[dict(item=1)]).json()['plan']
 
 
 def test_edit_actions(monkeypatch):

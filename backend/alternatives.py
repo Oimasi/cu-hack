@@ -5,6 +5,7 @@ from time import monotonic
 from facing import orient
 from geometry import validate_edit as validate
 from solver import SIDE, STEP, _Floor, _role, _shift_intersection
+from table_clearance import _role_of
 
 
 def largest_rectangle(floor, occupied):
@@ -58,12 +59,44 @@ def _fixed_seating(apt, catalog):
     return fixed
 
 
+def _seating_groups(catalog, bounds, positions, fixed, floor):
+    tables, chairs = [], []
+    for key in bounds:
+        if key in fixed:
+            continue
+        name = catalog[key]['name'].casefold()
+        if any(s in name for s in ('стул', 'стуль', 'кресл', 'chair', 'табурет', 'stool', 'банкетка')):
+            chairs.append(key)
+        elif _role(catalog[key]) in ('desk', 'dining') or any(
+                s in name for s in ('стол', 'table', 'остров', 'island', 'барная стойка', 'bar counter')):
+            tables.append(key)
+    groups = {}
+    for chair in chairs:
+        x, y, w, h = bounds[chair]
+        room = next(r for r in floor.rooms if r & floor.box(x, y, 1, 1))
+        facing = positions[chair]['angle']//90
+        adjacent = []
+        for table in tables:
+            a, b, u, v = bounds[table]
+            dx, dy = max(x-a-u, a-x-w), max(y-b-v, b-y-h)
+            if min(dx, dy) >= 0 or max(dx, dy) > SIDE or not room & floor.box(a, b, 1, 1):
+                continue
+            forward = (b-y-h, x-a-u, y-b-v, a-x-w)[facing] >= 0
+            # A lounge armchair beside a table is not necessarily a dining seat.
+            if not forward and _role(catalog[chair]) == 'chair':
+                continue
+            adjacent.append((not forward, max(dx, dy), dx+dy, table))
+        if adjacent:
+            groups.setdefault(min(adjacent)[-1], []).append(chair)
+    return groups
+
+
 def redesign(apt, variant, plan, before, *, space=False, center=False):
     deadline = monotonic() + 1.5
     floor = _Floor(apt, plan)
     catalog = {f['id']: f for f in apt['furniture']}
     fixed = _fixed_seating(apt, catalog)
-    swings = 0
+    swings = floor.swings
     if fixed:
         # Reserve both possible swing directions; the plan does not specify hinges.
         for x, y, a, b in floor.doors:
@@ -74,19 +107,46 @@ def redesign(apt, variant, plan, before, *, space=False, center=False):
 
     def acceptable(report):
         met = {w['id'] for w in report['wishes'] if w['met']}
-        return report['valid'] and (required <= met if space or fixed else len(met) >= len(required))
+        return report['valid'] and required <= met
     items = [p.copy() for p in plan['items']]
     trial = dict(plan, items=items)
     rng = Random(str([(p['x'], p['y']) for p in items]))
-    boxes = {}
-    occupied = 0
+    positions = {p['id']: p for p in items}
+    bounds = {}
     for p in items:
         x, y = (p['x'] - floor.x0)//STEP, (p['y'] - floor.y0)//STEP
         w, h = (n//STEP for n in catalog[p['id']]['size'])
         if p['angle'] % 180:
             w, h = h, w
+        bounds[p['id']] = x, y, w, h
+
+    groups = _seating_groups(catalog, bounds, positions, fixed, floor)
+    attached = {chair for chairs in groups.values() for chair in chairs}
+    masks = {}
+    for key, (x, y, w, h) in bounds.items():
+        if key in attached:
+            continue
         mask = floor.box(x, y, w, h)
-        boxes[p['id']] = mask, x+w/2, y+h/2
+        if key in groups:
+            # Translate the whole set using its envelope, but measure only real footprints.
+            left, bottom, right, top = x, y, x+w, y+h
+            for chair in groups[key]:
+                a, b, u, v = bounds[chair]
+                mask |= floor.box(a, b, u, v)
+                left, bottom = min(left, a), min(bottom, b)
+                right, top = max(right, a+u), max(top, b+v)
+            bounds[key] = left, bottom, right-left, top-bottom
+        elif key not in fixed:
+            seats = floor.chairs(_role_of(catalog[key]), x, y, w, h, positions[key]['angle'])
+            if seats < 0:
+                return None
+            mask |= seats
+        masks[key] = mask
+
+    occupied = 0
+    for mask in masks.values():
+        if mask & occupied:
+            return None
         occupied |= mask
 
     if space:
@@ -101,14 +161,23 @@ def redesign(apt, variant, plan, before, *, space=False, center=False):
         if monotonic() >= deadline:
             break
         key = p['id']
-        if key in fixed:
+        if key in fixed or key in attached:
             continue
-        size, role = tuple(catalog[key]['size']), _role(catalog[key])
-        mask, ox, oy = boxes[key]
+        x, y, width, height = bounds[key]
+        size, role = tuple(catalog[key]['size']), _role_of(catalog[key])
+        if key in groups:
+            size, role = (width*STEP, height*STEP), ''
+        mask, ox, oy = masks[key], x+width/2, y+height/2
         other = occupied & ~mask
         options = []
         for c in floor.candidates(size, key in near or role == 'desk', role, deadline):
-            if c.occupied & (other | swings):
+            footprint = c.occupied | c.chairs
+            if key in groups:
+                if c.angle:
+                    continue
+                shift = c.x-x + (c.y-y)*floor.pitch
+                footprint = mask << shift if shift >= 0 else mask >> -shift
+            if footprint & (other | swings):
                 continue
             if fixed and not mask & floor.rooms[c.room-1]:
                 continue
@@ -125,28 +194,38 @@ def redesign(apt, variant, plan, before, *, space=False, center=False):
                 if any(max(a-c.x-w, c.x-u, b-c.y-h, c.y-v) < 9 for a, b, u, v in floor.doors):
                     continue
             if space:
-                area = measure(other | c.occupied)
+                area = measure(other | footprint)
                 # The original pass counter can already clip a remodel door by 10 cm.
                 if area > current or (area == current and mask & swings):
-                    options.append((area, c.contact - 500*bool(c.clearance & other), c))
+                    options.append((area, c.contact - 500*bool(c.clearance & other), c, footprint))
             else:
-                options.append((0, score + rng.uniform(0, 100), c))
+                options.append((0, score + rng.uniform(0, 100), c, footprint))
 
-        original = p.copy()
-        for area, _, c in sorted(options, key=lambda opt: opt[:2], reverse=True)[:32]:
+        original = {k: positions[k].copy() for k in [key, *groups.get(key, [])]}
+        for area, _, c, footprint in sorted(options, key=lambda opt: opt[:2], reverse=True)[:32]:
             if monotonic() >= deadline:
                 break
-            p.update(x=c.x*STEP+floor.x0, y=c.y*STEP+floor.y0, angle=c.angle)
+            if key in groups:
+                for k, old in original.items():
+                    positions[k].update(x=old['x']+(c.x-x)*STEP, y=old['y']+(c.y-y)*STEP)
+            else:
+                p.update(x=c.x*STEP+floor.x0, y=c.y*STEP+floor.y0, angle=c.angle)
             report = validate(apt, variant, trial)
             if acceptable(report):
-                occupied = other | c.occupied
+                occupied = other | footprint
                 current = area
-                moved += 1
+                moved += len(original)
                 break
-            p.update(original)
+            for k, old in original.items():
+                positions[k].update(old)
     if moved and not occupied & swings and (not space or current > initial):
         # A free-space facing pass would turn the stools away from the bar.
         result = trial if fixed else orient(apt, trial)
+        # Changing a desk front would also move the seat used in the area calculation.
+        for item in result['items']:
+            key = item['id']
+            if key in groups or key in attached or _role_of(catalog[key]) == 'desk':
+                item['angle'] = positions[key]['angle']
         report = validate(apt, variant, result)
         if acceptable(report):
             return result, report, (initial, current) if space else moved

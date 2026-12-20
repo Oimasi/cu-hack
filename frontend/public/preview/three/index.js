@@ -10,7 +10,8 @@
 import * as T from './three.min.js'
 import {meetingKind} from '../plans.js'
 import { createWalk } from './walk.js'
-import {furnish} from './furniture.js'
+import {furnish,chair,seatAt} from './furniture.js'
+import {seats} from '../seat-layout.js'
 
 const cream='#fff8e9', ink='#303b3c', walnut='#815237', clay='#c76e4d', sage='#55867e', brass='#daac6b:metal'
 const clamp=x=>Math.min(1,Math.max(0,x))
@@ -371,6 +372,7 @@ export function mount3D(container,apartment,plan,{onSelect,onMove,appearances={}
   const additions=new Map()
 
   // Front is local -Z: plan +Y, -X, -Y, +X at 0, 90, 180, 270°. Headboards face the opposite way.
+  const kit={box,round,group,mesh,ball,taper,plant,cushion,oak,cream,ink,brass,sage,clay,walnut}
   for(const {id,size:[w,d],name} of furniture){
     const piano=/пианино|фортепиано/i.test(name),potted=/растени[ея]|цветок в горшке/i.test(name)
     const block=[0,0,w,d,'item']
@@ -394,7 +396,7 @@ export function mount3D(container,apartment,plan,{onSelect,onMove,appearances={}
       }
     }
     const special=meetingKind(name)
-    const model=furnish(name,w,d,g,{box,round,group,mesh,ball,taper,plant,cushion,oak,cream,ink,brass,sage,clay,walnut})
+    const model=furnish(name,w,d,g,kit)
     if(model){
       // Model coordinates follow the catalogue dimensions; the outer group owns placement.
       model.userData.itemId=id
@@ -416,19 +418,7 @@ export function mount3D(container,apartment,plan,{onSelect,onMove,appearances={}
       b('#586064',0,76.4,0,long?length:depth,1,long?depth:length,.5)
       b('#c7cdce',0,77,0,long?length*.8:1,.3,long?1:length*.8)
     }else if(special==='officeChair'){
-      const seat=fabric('#899196'),frame='#41494e'
-      r(frame,0,23,0,3,40)
-      for(let i=0;i<5;i++){
-        const a=i*Math.PI*.4,span=Math.min(w,d)*.42,x=Math.sin(a)*span,z=Math.cos(a)*span
-        b(frame,x/2,7,z/2,4,3,span,1).rotation.y=a
-        r(frame,x,3,z,3,6)
-      }
-      b(seat,0,45,-d*.04,w*.83,9,d*.88,4)
-      b(seat,0,69,d*.4,w*.88,48,d*.14,4).rotation.x=.06
-      for(const s of [-1,1]){
-        b(frame,s*w*.44,54,0,3,21,5,1)
-        b(frame,s*w*.44,65,0,w*.1,4,d*.49,2)
-      }
+      chair(g,w,d,true,kit)
     }else if(potted){
       const size=Math.min(w,d),pot=size*.27
       r(clay,0,pot,0,pot,2*pot);r(clay,0,2*pot,0,pot*1.08,pot*.24)
@@ -442,11 +432,7 @@ export function mount3D(container,apartment,plan,{onSelect,onMove,appearances={}
         leaf.scale.set(size*.095,size*.19,size*.04);leaf.rotation.set(.85-i*.033,a,0,'YXZ')
       }
     }else if(/стул/i.test(name)){
-      feet(43,5)
-      b(oak,0,42,0,w,4,d,2)
-      b(fabric(sage),0,46,-2,w-2,6,d-5,3)
-      for(const s of [-1,1])b(oak,s*(w/2-5),64,d/2-3,4,43,4,1)
-      b(oak,0,78,d/2-3,w,18,5,2)
+      chair(g,w,d,false,kit)
     }else if(/кроват/i.test(name)&&!/тумб/i.test(name)){
       const base=fabric('#998573'),head=fabric('#baa690'),n=w>110?2:1
       const panels=n*3,panel=(w-6)/panels
@@ -689,9 +675,30 @@ export function mount3D(container,apartment,plan,{onSelect,onMove,appearances={}
       }
       part.material=finishes.get(m).paint
     }
-    pieces.push({id,g,contact,rim,block,w,d,amount:0,tall:piano||/стеллаж|шкаф|холодильник|двухъярус/i.test(name),strength:/стол/i.test(name)?.16:.38,finishes:[...finishes.values()],glow:0})
+    pieces.push({id,name,g,contact,rim,block,w,d,amount:0,tall:piano||/стеллаж|шкаф|холодильник|двухъярус/i.test(name),strength:/стол/i.test(name)?.16:.38,finishes:[...finishes.values()],glow:0})
   }
-  const partitions=[]
+  const partitions=[],byId=new Map(pieces.map(p=>[p.id,p]))
+  let layout
+  function updateSeats(){
+    for(let i=blocks.length-1;i>=0;i--)if(blocks[i][4]==='seat')blocks.splice(i,1)
+    for(const piece of pieces)for(const g of piece.chairs||[])g.visible=false
+    for(const seat of seats(apartment,layout)){
+      const piece=byId.get(seat.id),pool=piece.chairs??=[]
+      let g=pool.find(c=>!c.visible)
+      if(!g){
+        g=group(piece.g,0,0,0);pool.push(g)
+        g.userData.itemId=seat.id
+        const [w,d]=seat.size
+        chair(g,w,d,!/обеден|кухонный стол|dining/i.test(piece.name),kit)
+        const shadow=mesh(g,plane,new T.MeshBasicMaterial({map:maps.contact,transparent:true,opacity:.32,depthWrite:false}),0,.35,0)
+        shadow.scale.set(w*1.3,d*1.3,1);shadow.rotation.x=-Math.PI/2
+        shadow.castShadow=false;shadow.userData.ignorePick=true
+      }
+      g.visible=true
+      const block=seatAt(g,piece.to,seat)
+      if(carry?.piece!==piece)blocks.push(block)
+    }
+  }
   // Model clearance only: retain exact plan rectangles for callbacks and navigation.
   function destination(piece,x,y,angle){
     const swap=angle%180!==0,w=swap?piece.d:piece.w,d=swap?piece.w:piece.d
@@ -733,7 +740,8 @@ export function mount3D(container,apartment,plan,{onSelect,onMove,appearances={}
   function place(piece,x,y){
     renderer.shadowMap.needsUpdate=true
     piece.to=destination(piece,x,y,piece.to.angle)
-    pose(piece,piece.to);updateArt()
+    Object.assign(layout.items.find(item=>item.id===piece.id),{x,y})
+    pose(piece,piece.to);updateSeats();updateArt()
   }
   function setPlan(next,{animate=true}={}){
     if(!Array.isArray(next?.items))return
@@ -750,13 +758,14 @@ export function mount3D(container,apartment,plan,{onSelect,onMove,appearances={}
     partitions.length=0
     for(const w of walls)if(w.present)partitions.push(...w.spans)
     blocks.length=0;blocks.push(...partitions)
-    const items=new Map(next.items.map(item=>[item.id,item]))
+    layout={...next,items:next.items.filter(item=>byId.has(item.id)).map(item=>({...item}))}
+    const items=new Map(layout.items.map(item=>[item.id,item]))
     for(const piece of pieces){
       const item=items.get(piece.id)
       piece.to=item?destination(piece,item.x,item.y,item.angle??0):null
       if(item)blocks.push(piece.block)
     }
-    updateArt();walk?.refresh()
+    updateSeats();updateArt();walk?.refresh()
     if(!items.has(selected))select(null)
     arrange(false,animate)
   }
@@ -928,6 +937,7 @@ export function mount3D(container,apartment,plan,{onSelect,onMove,appearances={}
     advanceMotion(Infinity)
     const i=blocks.indexOf(piece.block);if(i>=0)blocks.splice(i,1)
     carry={piece,x:piece.block[0],y:piece.block[1]}
+    updateSeats()
     select(id);onSelect?.(selected);follow();request()
   }
   function follow(){
@@ -944,6 +954,7 @@ export function mount3D(container,apartment,plan,{onSelect,onMove,appearances={}
     const {piece,x,y}=carry;carry=null
     if(!blocks.includes(piece.block))blocks.push(piece.block)
     if(!commit)place(piece,x,y)
+    else updateSeats()
     piece.g.position.y=0
     if(commit&&(piece.block[0]!==x||piece.block[1]!==y)){walk.refresh();onMove?.(piece.id,piece.block[0],piece.block[1])}
     renderer.shadowMap.needsUpdate=true;request()

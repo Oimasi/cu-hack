@@ -1,4 +1,6 @@
 from copy import deepcopy
+import json
+from pathlib import Path
 from itertools import combinations
 from math import ceil, sqrt
 from time import monotonic
@@ -15,6 +17,9 @@ import restaurant
 import showroom
 import daylight
 import kitchen
+import workstations
+import photo_recover
+import table_clearance
 from photo import _together, preserve
 from models import Apartment, Selection
 from solver import place
@@ -78,7 +83,7 @@ def best_plan(apt: dict, variant: str, emit=None, *, flexible=False):
                 return {'reason': f'У предмета {label} нет стороны длиной хотя бы 60 см для подхода.'}, None
             if not ((w <= width and d <= height) or (d <= width and w <= height)):
                 return {'reason': f'{label} не помещается в габариты квартиры {width}×{height} см даже с поворотом.'}, None
-    deadline = monotonic() + (2.5 if base else 5.5)
+    deadline = monotonic() + (5 if base else 9)
     best = None
     complete = 0
     started = monotonic()
@@ -104,7 +109,7 @@ def best_plan(apt: dict, variant: str, emit=None, *, flexible=False):
                 break
         scores = []
         # A first feasible layout matters more than trying more partitions on a busy CPU.
-        attempt = deadline if base else min(deadline, monotonic() + (1.8 if best is None else 0.9))
+        attempt = deadline if base else min(deadline, monotonic() + (4.5 if best is None else 0.9))
         plan = place(apt, variant, changes, attempt,
                      validate, emit if best is None else None, scores.append)
         report = None if 'reason' in plan else validate(apt, variant, plan)
@@ -133,7 +138,10 @@ def best_plan(apt: dict, variant: str, emit=None, *, flexible=False):
             break
     if not best:
         return {'reason': reason[:500]}, None
-    return (best[1] if grouped else orient(apt, best[1])), best[2]
+    if grouped:
+        return best[1], best[2]
+    final = table_clearance.repair(apt, variant, orient(apt, best[1]))
+    return final, validate(apt, variant, final)
 
 
 def _drawing_plans(apartment, boxes, targets, warnings, deadline):
@@ -190,31 +198,78 @@ def _drawing_plans(apartment, boxes, targets, warnings, deadline):
     return {'base': base, 'remodel': (dict(plan, add=[], remove=[]), report)}
 
 
-def solve_apartment(apartment: Apartment, emit=None, *, photo=None, warnings=None, flexible=False,
+def published_plans(apt):
+    """Use the release's computed results only for an exact match, never by ID alone."""
+    root = Path(__file__).resolve().parents[1]
+    if (root / 'web').is_dir():
+        root = root / 'web'
+    try:
+        batch = json.loads((root / 'docs/Metrazh_Start_Data/batch.json').read_text('utf8'))
+        if apt not in batch['apartments']:
+            return {}
+        results = json.loads((root / 'results.json').read_text('utf8'))['results']
+        result = next(r for r in results if r['id'] == apt['id'])
+        cached = {}
+        for variant in ('base', 'remodel'):
+            plan = result[variant]
+            if 'items' in plan:
+                report = validate(apt, variant, plan)
+                if report['valid']:
+                    cached[variant] = plan, report
+        return cached
+    except (OSError, ValueError, KeyError, TypeError, StopIteration):
+        return {}
+
+
+def solve_apartment(apartment: Apartment, emit=None, *, photo=None, warnings=None, flexible=False, published=False,
                     room_boxes=None, deadline=None) -> dict:
     drawing = None
     if room_boxes is not None:
         drawing = _drawing_plans(apartment, room_boxes, photo or [], warnings, deadline or monotonic() + 10)
     apt = apartment.model_dump()
+    cached = published_plans(apt) if published and not flexible else {}
+    paired = None
+    if flexible and not drawing and not apt['walls']:
+        paired = workstations.best(apt, {'items': photo} if photo else None)
     if emit:
         emit({'type': 'apartment', 'apartment': apt})
     result = {'id': apt['id']}
     reports = {}
+    full_remodel = None
     for variant in ('base', 'remodel'):
         if emit:
             emit({'type': 'search', 'variant': variant})
-        reconstruct = not drawing and variant == 'base' and photo is not None
-        if drawing:
+        reconstruct = not drawing and not paired and variant == 'base' and photo is not None
+        if variant in cached:
+            result[variant], reports[variant] = cached[variant]
+        elif drawing:
             result[variant], reports[variant] = drawing[variant]
         elif flexible and variant == 'remodel':
-            result[variant], reports[variant] = _flexible_remodel(apt, unchanged, emit)
+            result[variant], reports[variant] = full_remodel or _flexible_remodel(apt, unchanged, emit)
+        elif paired:
+            result[variant], reports[variant] = paired
         else:
             result[variant], reports[variant] = best_plan(apt, variant, None if reconstruct else emit)
         if not drawing and flexible and variant == 'base':
             # Keep the optimized layout independent of the reconstructed photo coordinates.
-            unchanged = kitchen.best(apt) or deepcopy((result[variant], reports[variant]))
-        if reconstruct:
-            notes = preserve(apt, photo, {'result': result, 'reports': reports})
+            unchanged = paired or kitchen.best(apt) or deepcopy((result[variant], reports[variant]))
+        if reconstruct or (flexible and variant == 'base' and not reports['base']):
+            notes = preserve(apt, photo, {'result': result, 'reports': reports}) if reconstruct else []
+            if flexible and not reports['base']:
+                if any(not w['load_bearing'] for w in apt['walls']):
+                    candidate = best_plan(apt, 'remodel')
+                    if candidate[1]:
+                        full_remodel = candidate
+                recovered = photo_recover.recover(apartment, photo or [], warnings)
+                if recovered:
+                    apt = apartment.model_dump()
+                    result['base'], reports['base'] = recovered
+                    unchanged = deepcopy(recovered)
+                    notes = ['Проверьте размеры и список мебели, которую удалось разместить на исходном плане.']
+                    if emit:
+                        emit({'type': 'apartment', 'apartment': apt})
+            if flexible and reports['base'] and not unchanged[1]:
+                unchanged = deepcopy((result['base'], reports['base']))
             # A kitchen photo can include an island and stools beyond the simple dining group.
             group = identify_group(apt) if flexible else None
             if group and not group[2] and reports['base'] and all(w['met'] for w in reports['base']['wishes']):

@@ -40,7 +40,7 @@ export async function placeLabels(svg,zones,{outline,walls},{add=[]}={}){
  const obstacles=edges.concat(walls.concat(add).map(w=>w.line)).map(([x,y,X,Y])=>
   [Math.min(x,X)-10,Math.min(y,Y)-10,Math.max(x,X)+10,Math.max(y,Y)+10])
  // Rendered boxes include rotated furniture and the entire door sweep.
- for(const el of svg.querySelectorAll('.item,.structure > g')){
+ for(const el of svg.querySelectorAll('.item .hit,.seat,.structure > g')){
   const b=el.getBoundingClientRect()
   obstacles.push([(b.left-bounds.left)/scale,(bounds.bottom-b.bottom)/scale,(b.right-bounds.left)/scale,(bounds.bottom-b.top)/scale])
  }

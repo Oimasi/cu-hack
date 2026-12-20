@@ -28,7 +28,8 @@ def best(apt: dict):
     sw, sd = sofa['size']
     # Headboard east, wardrobe opposite the foot, bedroom door beyond the wardrobe.
     min_height = max(sw + 20, ww + 120)
-    max_height = height - max(d['size'][1] for d in groups['desk']) - 100
+    # Keep a 90 cm door sweep clear of the occupied 60 cm chair zone.
+    max_height = height - max(d['size'][1] for d in groups['desk']) - 160
     min_width = max(end + 20, sd + 140, windows[0][2] + 10)
     max_width = width - length - depth - 90
     if height < bw + 120 or entry < sd + 10 or min_height > max_height or min_width > max_width:

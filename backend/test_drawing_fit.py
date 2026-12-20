@@ -44,3 +44,27 @@ def test_repair_blocked_door_without_dropping_an_item():
     assert report['valid'] and len(plan['items']) == 2
     assert plan['items'][1]['x'] >= 400
     assert best(apt, {}, positions) is None
+
+
+def test_sweep_of_two_doors_in_a_small_room():
+    apt = apartment(('Унитаз', [40, 70], True))
+    apt.update(entry=[300, 0, 390, 0], windows=[], walls=[
+        dict(id='w1', line=[130, 0, 130, 300], door=[130, 160, 130, 240], load_bearing=False),
+        dict(id='w2', line=[0, 120, 130, 120], door=[40, 120, 120, 120], load_bearing=False)])
+    positions = [dict(id='Унитаз', x=20, y=140, angle=0)]
+    assert validate(apt, 'base', {'items': positions})['valid']
+    for improve in (False, True):
+        plan, report = best(apt, {'Унитаз': [0, 120, 130, 300]}, positions, improve=improve)
+        assert report['valid'] and plan['items'] == [dict(positions[0], x=0)]
+
+
+def test_entry_arc_not_whole_square():
+    apt = apartment(('Шкаф', [60, 60], True))
+    apt.update(entry=[0, 0, 0, 90], windows=[])
+    boxes = {'Шкаф': [0, 0, 400, 300]}
+    position = dict(id='Шкаф', x=60, y=60, angle=0)
+    assert validate(apt, 'base', {'items': [position]})['valid']
+    plan, report = best(apt, boxes, [position])
+    p, = plan['items']
+    assert report['valid'] and p['x']**2+p['y']**2 >= 90**2
+    assert p['x']+p['y'] == 130

@@ -22,7 +22,7 @@ _SHIFTS = sorted(((x, y) for x in range(-100, 101, 10) for y in range(-100, 101,
                  key=lambda d: d[0] ** 2 + d[1] ** 2)
 
 
-def _together(table, chairs, positions, catalog):
+def _spare_seats(table, chairs, positions, catalog, max_gap=60):
     def box(key):
         p = positions[key]
         w, h = catalog[key]['size']
@@ -30,19 +30,20 @@ def _together(table, chairs, positions, catalog):
             w, h = h, w
         return p['x'], p['y'], p['x'] + w, p['y'] + h
 
-    if table not in positions or not positions.keys() >= set(chairs):
-        return False
     left, bottom, right, top = box(table)
-    sides = set()
     for key in chairs:
         x, y, u, v = box(key)
         angle = positions[key]['angle']
         gap = {0: bottom-v, 90: x-right, 180: y-top, 270: left-u}[angle]
         aligned = left <= x and u <= right if angle % 180 == 0 else bottom <= y and v <= top
-        if not aligned or not 0 <= gap <= 30:
-            return False
-        sides.add(angle)
-    return len(sides) >= 2
+        if not aligned or not 0 <= gap <= max_gap:
+            yield key
+
+
+def _together(table, chairs, positions, catalog):
+    return (table in positions and positions.keys() >= set(chairs)
+            and len({positions[k]['angle'] for k in chairs}) >= 2
+            and not any(_spare_seats(table, chairs, positions, catalog, 30)))
 
 
 def _match_seats(plan, chairs, photo, catalog):
@@ -150,6 +151,11 @@ def preserve(apt: dict, placements: object, solution: dict) -> list[str]:
                             plan['items'][i] = p
                 solution['result']['base'] = plan
                 solution['reports']['base'] = validate(apt, 'base', plan)
+                placed = {p['id']: p for p in plan['items']}
+                spare = list(_spare_seats(table, chairs, placed, catalog))
+                if spare:
+                    return [f'За столом помещается {len(chairs)-len(spare)} из {len(chairs)} кресел. '
+                            f'Запасных мест вне группы: {len(spare)}.']
                 return ['Координаты по фото неточны. Стулья расставлены вокруг общего стола с проверкой проходов.']
             return failed
     best = None

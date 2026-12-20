@@ -9,6 +9,10 @@ from pydantic import Field
 import interpret
 import inventory_edit
 import scene_edit
+import room_map
+import room_merge
+import seat_command
+import edit_trace
 from alternatives import redesign
 from geometry import validate_edit as validate
 from models import Apartment, BasePlan, Check, Model, RemodelPlan, Report, Size
@@ -119,6 +123,7 @@ SPACE_REQUEST = re.compile(
 
 
 def execute(source: Command, studio=False):
+    started = monotonic()
     if source.plan is not None or source.variant is not None:
         try:
             Check(apartment=source.apartment, variant=source.variant, plan=source.plan)
@@ -132,8 +137,10 @@ def execute(source: Command, studio=False):
     if len(data) > 4000:
         raise interpret.failure(422, 'command_length', 'Уберите управляющие символы из команды и названий.')
     prompt = PROMPT + (STUDIO if studio else EDIT + inventory_edit.PROMPT)
+    rooms = []
     if source.plan and not studio:
-        data = scene_edit.context(source)
+        rooms = room_map.describe(source)
+        data = scene_edit.context(source, rooms)
         prompt += scene_edit.PROMPT
     if source.history:
         prompt += '''\nВ history находятся прошлые реплики пользователя (request) и ответы редактора (reply) по порядку.
@@ -146,6 +153,16 @@ def execute(source: Command, studio=False):
         if len(data) > 16000:
             raise interpret.failure(422, 'command_length', 'Слишком длинная история правок.')
     obj = interpret._request(CommandContext(text=data), prompt, timeout=20, tokens=400 if studio else 1600)
+    reply = _apply(source, studio, obj, rooms, names, furniture)
+    edit_trace.record(source, obj.get('action'), reply, monotonic()-started)
+    return reply
+
+
+def _apply(source, studio, obj, rooms, names, furniture):
+    if obj.get('action') == 'seating' and not studio and source.plan:
+        return Reply(**seat_command.arrange(source))
+    if obj.get('action') == 'merge_rooms' and not studio and source.plan:
+        return Reply(**room_merge.merge(source, rooms, obj.get('rooms')))
     if obj.get('action') == 'inventory' and not studio:
         return Reply(**inventory_edit.apply_inventory(source, obj))
     if obj.get('action') == 'scene' and not studio:

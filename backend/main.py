@@ -44,7 +44,7 @@ async def health() -> Health:
 @app.post('/api/solve')
 def solve(apartment: Apartment) -> Solution:
     """Расставить мебель в одной квартире с ремонтом и без него."""
-    return Solution(**solve_apartment(apartment))
+    return Solution(**solve_apartment(apartment, published=True))
 
 
 @app.post('/api/generate')
@@ -103,7 +103,13 @@ EVENTS = {200: {'description': 'Построчный поток событий �
 
 @app.post('/api/solve/stream', response_class=StreamingResponse, responses=EVENTS)
 def solve_stream(apartment: Apartment, flexible: bool = False):
-    return stream(lambda emit: Solution(**solve_apartment(apartment, emit, flexible=flexible)).model_dump())
+    def calculate(emit):
+        warnings = []
+        data = Solution(**solve_apartment(apartment, emit, flexible=flexible, warnings=warnings, published=True)).model_dump()
+        if warnings:
+            data.update(apartment=apartment.model_dump(), warnings=warnings)
+        return data
+    return stream(calculate)
 
 
 @app.post('/api/generate/stream', response_class=StreamingResponse, responses=EVENTS)

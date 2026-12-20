@@ -1,5 +1,6 @@
 """Place a single dining or meeting group in one room, in 10 cm cells."""
 
+from itertools import product
 from time import monotonic
 
 import geometry
@@ -49,7 +50,7 @@ def identify_group(apt):
             explicit = any(s in name for s in meeting)
             dining = 'обеден' in name or 'dining' in name
             large = max(item['size']) >= 180 and min(item['size']) >= 80
-            if explicit or dining or hall or (large and not any(s in name for s in ('рабоч', 'письмен', 'desk'))):
+            if explicit or dining or ((hall or large) and not any(s in name for s in ('рабоч', 'письмен', 'desk'))):
                 tables.append((explicit, dining, item))
     if not tables or len(chairs) < 2:
         return None
@@ -97,7 +98,10 @@ def _seating(table, chairs, sizes, vertical, gap, preferred_end):
     end_order = (1, 0) if preferred_end < 0 else (0, 1)
     for ends in counts:
         rows = [chairs[ends::2], chairs[ends+1::2], chairs[:min(ends, capacity)], chairs[capacity:ends]]
-        for end in (end_order if ends else (0,)):
+        # A compact second end can share its edge with a 60 cm approach.
+        spare = depth - sum(sizes[key][0] for key in rows[3])
+        offsets = (None,) if not rows[3] or spare < 6 else (0, spare, None)
+        for offset, end in product(offsets, end_order if ends else (0,)):
             group = [(table, 0, 0, 90 if vertical != (h > w) else 0)]
             for side, row in enumerate(rows):
                 span = depth if side >= 2 else length
@@ -110,8 +114,9 @@ def _seating(table, chairs, sizes, vertical, gap, preferred_end):
                     along = used + round(free * (2*i+1) / (2*len(row)))
                     used += width
                     if side >= 2:
-                        # Both ends occupied: pull back the last seats for a 60 cm approach.
-                        distance = gap if side == 2 else 6
+                        distance = gap if side == 2 or offset is not None else 6
+                        if side == 3 and offset is not None:
+                            along = used - width + offset
                         positive = (end == 0) if side == 2 else (end == 1)
                         x, angle = (length+distance, 90) if positive else (-back-distance, 270)
                         y = along
@@ -160,6 +165,27 @@ def arrange_group(apt: dict, variant: str, changes: dict, deadline: float, *, an
     except geometry._Invalid:
         return None
 
+    # Reserve part of the search for spare seating when a full row would block a door.
+    counts = [len(chairs)]
+    shared = conference and max(sizes[table][:2]) >= 3 * min(sizes[c][0] for c in chairs)
+    if shared and not anchor:
+        counts.extend(range(len(chairs)-1, 1, -1))
+    for count in counts:
+        now = monotonic()
+        if now >= deadline:
+            break
+        stop = deadline if count == counts[-1] else now + (deadline-now)*0.65
+        spare = [f for f in apt['furniture'] if f['id'] in chairs[count:]]
+        plan = _fit(apt, variant, changes, stop, anchor, preferred_end, (table, chairs[:count], conference),
+                    extras + spare, layout, windows, sizes, allow_overhang=not shared)
+        if plan:
+            return plan
+    return None
+
+
+def _fit(apt, variant, changes, deadline, anchor, preferred_end, group,
+         extras, layout, windows, sizes, allow_overhang):
+    table, chairs, conference = group
     near = {w['items'][0] for w in apt['wishes'] if w['type'] == 'near_window' and windows}
     door_zone = _door_space(apt, changes, layout.stride) if conference else 0
     best, score = None, -1
@@ -184,6 +210,8 @@ def arrange_group(apt: dict, variant: str, changes: dict, deadline: float, *, an
         if conference:
             for gap in ((2, 1) if variant == 'remodel' else (1,)):
                 groups.extend(_seating(table, chairs, sizes, vertical, gap, preferred_end))
+        if not groups and not allow_overhang:
+            continue
         if not groups:
             # Oversubscribed short tables cannot fit every seat within the edges.
             groups = [_group(table, chairs, sizes, vertical, ends, gap)

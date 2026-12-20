@@ -104,7 +104,7 @@ async function run(list,edited){
    if(data.apartment){
     j.input=apartment;j.retry=apartment
     const notes=data.warnings||[]
-    if(notes.length)$('#notice').innerHTML=`<details><summary>Проверить допущения · ${notes.length}</summary><ul>${notes.map(t=>`<li>${esc(t)}</li>`).join('')}</ul></details>`
+    if(notes.length)$('#notice').innerHTML=`<details ${apartment.id==='drawing'?'open':''}><summary>Проверить допущения · ${notes.length}</summary><ul>${notes.map(t=>`<li>${esc(t)}</li>`).join('')}</ul></details>`
    }
    if(!j.original)j.original={a:apartment,...data}
    j.dirty=j.original.a!==apartment;j.work=structuredClone({a:apartment,...data})
