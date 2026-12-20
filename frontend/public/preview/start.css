@@ -146,15 +146,13 @@ output{width:24px;text-align:center;font-variant-numeric:tabular-nums}
 .business,.tools kbd{display:none!important}
 .work>p{display:none!important}
 .work h1{margin-bottom:28px}
-/* Главная: одно поле и две кнопки; остальное — тихими ссылками */
-.work{display:flex;flex-direction:column}
-.work>h1{order:0}.work>form:not(#custom-item){order:1}.work>.actions{order:2}.work>.tabs{order:3}
-.tabs{background:none;padding:0;margin:6px 0 0;justify-content:center;box-shadow:none}
-.tabs button[data-mode]{display:none}
-.tabs #builder{flex:none;color:var(--muted);text-decoration:underline;text-underline-offset:3px;font-size:14px;gap:6px}
-.tabs #builder svg{display:none}
-.actions{margin-top:10px;gap:10px}
-.actions #upload{flex:none;border:0;background:none;color:var(--muted);min-height:44px;padding-inline:14px}
-.actions #demo{background:none;border:0;color:var(--accent);flex:1;justify-content:center;min-height:44px}
+/* Главная: одно поле и одна главная кнопка; полезное — аккуратным рядом внизу */
+.work>p,.tabs{display:none!important}
+.work h1{margin-bottom:26px}
+.actions{margin-top:16px;gap:8px;flex-wrap:wrap;justify-content:center}
+.actions button{flex:1 1 0;min-height:46px;padding:0 12px;border:1px solid #d9e2dc;background:white;color:var(--accent);border-radius:999px;font-size:14px;font-weight:600;white-space:nowrap;justify-content:center;gap:7px}
+.actions button:hover{background:#edf5ef}
+.actions svg{width:17px;height:17px}
+.actions #builder svg{display:block}
 .tools #attach span,.tools #attach kbd{font-size:13px}
-.board .switch{opacity:.85}
+@media(max-width:520px){.actions{flex-wrap:nowrap}.actions button{padding:0 6px;font-size:13px;min-height:44px}.actions svg{display:none!important}}

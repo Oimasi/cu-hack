@@ -110,6 +110,7 @@ export function mountStart({onFile,onDemo,onCreate}){
    <div class="switch" role="group" aria-label="Вариант примера"><button aria-pressed="true">Без изменений</button><button aria-pressed="false">С перепланировкой</button></div>
   </div>
  </div><iframe hidden title="Конструктор квартиры"></iframe></dialog>`
+ root.querySelector('.actions').append(root.querySelector('#builder'))
  document.body.append(host)
  const dialog=$('dialog'), drawing=$('.drawing'), error=$('#issue'), text=$('#text'), submit=$('#submit')
  let mode='text', sample, result, after=false, photos=[], speech, resizing=false, sending=false
