@@ -897,6 +897,14 @@
               }
             ]
           },
+          "colors": {
+            "items": {
+              "$ref": "#/components/schemas/Color"
+            },
+            "maxItems": 15,
+            "title": "Colors",
+            "type": "array"
+          },
           "commands": {
             "items": {
               "type": "string"

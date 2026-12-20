@@ -368,12 +368,21 @@ for(const parent of [$('#panel'),$('.view-head')]){
  }
 }
 const command=setupCommand({phone,variants,names,message,
- applyColor(id,hex){if(id===null)applyWallColor(hex);else applyFinish(hex,null,id)},
+ describe,
  editing:()=>!!drag||!!document.querySelector('dialog[open]'),
  changeVariant(v){phone.show(v);clearSelection()},
- applied(j,v){
+ applied(j,v,swatches,resized){
   if(active!==j)return
   if(selected?.v===v)selected=null
+  const data=j.work,finishes=data.appearances??=Object.create(null)
+  for(const id of resized.keys())if(finishes[id])delete finishes[id].product
+  for(const {id,hex} of swatches){
+   if(id===null){data.wallColor=hex;view.setWallColor(hex)}
+   else{finishes[id]={...finishes[id],hex};view.setColor(id,hex)}
+  }
+  // Габариты общие, но сервер проверил только редактируемый вариант.
+  const other=variants.find(key=>key!==v&&data.result[key].items?.some(i=>resized.has(i.id)))
+  if(other)return check(other)
   progress();render()
  }
 })

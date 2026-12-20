@@ -537,6 +537,9 @@ def place(apartment: dict, variant: str, changes: dict, deadline: float, validat
 
         proposed = {}
         weight = near[item["id"]]
+        # A private room cannot move its wardrobe elsewhere. Preserve the full
+        # facade rather than leaving only the end of it within reach.
+        private_storage = role == 'wardrobe' and any(item['id'] in group for group in exclusive)
         for state in beam:
             if monotonic() >= deadline:
                 break
@@ -620,7 +623,7 @@ def place(apartment: dict, variant: str, changes: dict, deadline: float, validat
                 if clearance & c.occupied:
                     quality -= 155
                 if c.clearance & state.occupied:
-                    quality -= 155
+                    quality -= 900 if private_storage else 155
                 if work_zone & c.occupied:
                     quality -= 35
                 if seats:

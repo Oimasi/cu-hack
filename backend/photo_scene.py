@@ -1,28 +1,75 @@
 """Translate observed wall relationships into plan coordinates before photo.preserve."""
 
 SCENE_PROMPT = '''
-Добавь на верхнем уровне "view":"plan" только для ортогонального плана сверху (включая фото чертежа),
-иначе "view":"perspective" для фото интерьера, косого вида, рендера. Если есть план, бери геометрию
-и ориентацию с него. Явные размеры и указания человека важнее оценок. Для плана не меняй оси и позиции.
-Для перспективы:
-• Несколько фото/коллаж — разные ракурсы одного пространства. Совмести их по окнам, дверям и углам.
-Один физический предмет = один id, не суммируй повторные виды, отражения и соседние комнаты за стеклом.
-Учитывай только самостоятельную мебель и явно запрошенные предметы. Не добавляй мелкий декор, ковры,
-подушки, мониторы, настенные и настольные вещи как отдельные препятствия на полу.
-• Если оси не заданы, дальняя стена первого вида — верх плана, камера снизу. Оцени след на полу,
-а не рамку в пикселях. Слева значит x мал, не y; дальний левый угол — x=0, y=высота комнаты минус
-глубина следа. Снизу слева x=y=0. Проверь масштаб по известным размерам и проходам, а не перспективе.
-size всегда ДО поворота: вдоль фасада × глубина, у кровати ширина × длина от изголовья к ногам.
-Фасад — двери шкафа, направление взгляда сидящего на диване/стуле, ноги кровати, сторона стола для работы.
-• Для прямоугольной комнаты без перегородок добавь внутри каждой позиции placements поле back:
-"top"/"bottom"/"left"/"right" — к какой стене вплотную обращена задняя сторона (спинка, изголовье),
-не боковина! Тогда добавь offset в см от ЛЕВОГО края комнаты до левого края следа для top/bottom,
-от НИЖНЕГО до нижнего для left/right. Не от центра. Угол соответственно 180/0/270/90.
-Если стоит отдельно или касается лишь боком — back:"free", если не видно — "unknown"; не придумывай
-привязку. Сохрани группы и порядок вдоль стен. Сверь габариты после поворота, вход и отсутствие наложений.
-Назови конкретные допущения по масштабу, невидимым границам и проёмам в warnings.'''
+В корне "view":"plan" для плана сверху (включая фото чертежа): сохрани его оси, геометрию и позиции.
+Иначе "view":"perspective". Указания и размеры пользователя приоритетны. Только для перспективы:
+Совмести ракурсы по окнам, дверям и углам. Не дублируй предметы, исключи отражения и соседние комнаты.
+Только мебель на полу и явно запрошенные вещи. Без мелкого декора, торшеров, ковров, мониторов.
+Если оси не заданы, дальняя стена первого вида сверху, камера снизу. Оцени след на полу по известным
+размерам и проходам. size до поворота: фасад × глубина. Фасад — двери шкафа, взгляд сидящего,
+ноги кровати, рабочая сторона стола. Сохрани группы, порядок, проверь вход и наложения.
+В прямоугольнике без перегородок для спинки/изголовья вплотную к стене вместо x,y,angle дай в placements
+back:top/bottom/left/right и offset от левого края комнаты до левого края следа (top/bottom),
+от нижнего до нижнего (left/right), см. Для отдельно стоящих или касания боком — back:free и x,y,angle.
+Компактный JSON. В warnings кратко назови только конкретные допущения о границах, масштабе и проёмах.'''
 
 _ANGLES = {'top': 180, 'bottom': 0, 'left': 270, 'right': 90}
+
+
+def snap_scene(obj, placements):
+    changed = False
+
+    def rounded(value):
+        nonlocal changed
+        result = int((value + 5) // 10) * 10
+        changed |= result != value
+        return result
+
+    def snap(values, limit=2000):
+        if not isinstance(values, list):
+            raise ValueError
+        for i, value in enumerate(values):
+            if type(value) not in (int, float) or not 0 <= value <= limit:
+                raise ValueError
+            values[i] = rounded(value)
+
+    snap(obj.get('entry'))
+    for line in obj.get('outline', []) + obj.get('windows', []):
+        snap(line)
+    for wall in obj.get('walls', []):
+        snap(wall['line'])
+        snap(wall['door'])
+    for item in obj.get('furniture', []):
+        snap(item['size'], 10000)
+    if isinstance(placements, list) and len(placements) <= 14:
+        for p in placements:
+            if not isinstance(p, dict):
+                continue
+            for key in ('x', 'y', 'offset'):
+                value = p.get(key)
+                if type(value) in (int, float) and 0 <= value <= 2000:
+                    p[key] = rounded(value)
+    return changed
+
+
+def omit_decor(apartment, source):
+    request = ' '.join([source.text, *(f'{a.question} {a.answer}' for a in source.answers)]).casefold()
+    if any(word in request for word in ('декор', 'всё', 'все ', 'ничего не убира', 'everything', 'keep all')):
+        return []
+    protected = {key for wish in apartment.wishes for key in wish.items}
+    decor = set()
+    if not any(s in request for s in ('торшер', 'ламп', 'свет', 'lamp', 'light')):
+        decor.update(('торшер', 'напольная лампа', 'напольный светильник', 'floor lamp'))
+    if not any(s in request for s in ('ваз', 'vase')):
+        decor.update(('ваза', 'vase'))
+    if not any(s in request for s in ('растени', 'цвет', 'горш', 'plant')):
+        decor.update(('растение', 'растение в горшке', 'plant'))
+    removed = [f for f in apartment.furniture if f.id not in protected and max(f.size) < 60
+               and f.name.strip().casefold() in decor]
+    if not removed:
+        return []
+    apartment.furniture = [f for f in apartment.furniture if f not in removed]
+    return ['Мелкий декор не учтён в проходах: ' + ', '.join(dict.fromkeys(f.name.strip() for f in removed)) + '.']
 
 
 def _position(item, p, bounds):
@@ -63,7 +110,7 @@ def _position(item, p, bounds):
 
 
 def perspective(apartment, placements):
-    notes = ['План по перспективному фото приблизительный. Проверьте масштаб и положение мебели.']
+    notes = ['План по фото приблизительный. Для точности укажите известный размер и добавьте второй ракурс.']
     bounds = None
     if len(apartment.outline) == 4 and not apartment.walls:
         xs, ys = zip(*apartment.outline)
@@ -79,7 +126,7 @@ def perspective(apartment, placements):
             pos = _position(catalog[key], p, bounds)
             if not pos or (key in positions and positions[key] != pos):
                 return [], notes + [f'Неясно, где стоит «{catalog[key].name[:80]}». Запрошена автоматическая расстановка.']
-            corrected |= any(p.get(k) != v for k, v in pos.items())
+            corrected |= any(k in p and p[k] != v for k, v in pos.items())
             positions[key] = pos
     if len({(p['x'], p['y']) for p in positions.values()}) < len(positions):
         return [], notes + ['У разных предметов совпали координаты. Запрошена автоматическая расстановка.']
