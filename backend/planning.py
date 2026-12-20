@@ -31,7 +31,7 @@ def generate_apartment(selection: Selection) -> Apartment:
 
 def best_plan(apt: dict, variant: str, emit=None):
     base = variant == 'base'
-    deadline = monotonic() + (1.2 if base else 2.8)
+    deadline = monotonic() + (2.5 if base else 5.5)
     best = None
     complete = 0
     started = monotonic()
@@ -45,7 +45,9 @@ def best_plan(apt: dict, variant: str, emit=None):
                 reason = empty['violations'][0]['message']
             continue
         scores = []
-        plan = place(apt, variant, changes, deadline if base else min(deadline, monotonic()+0.55),
+        # A first feasible layout matters more than trying more partitions on a busy CPU.
+        attempt = deadline if base else min(deadline, monotonic() + (1.8 if best is None else 0.9))
+        plan = place(apt, variant, changes, attempt,
                      validate, emit if best is None else None, scores.append)
         report = None if 'reason' in plan else validate(apt, variant, plan)
         if not report or (len(apt['furniture']) >= 8 and not all(w['met'] for w in report['wishes'])):
@@ -68,7 +70,7 @@ def best_plan(apt: dict, variant: str, emit=None):
             best = score, plan, report
         if score[:2] == (len(apt['wishes']), len(apt['furniture'])):
             complete += 1
-        if complete >= 6 or (complete and monotonic() - started > 1.25):
+        if complete >= 6 or (complete and monotonic() - started > 2.5):
             break
     if not best:
         return {'reason': reason[:500]}, None
