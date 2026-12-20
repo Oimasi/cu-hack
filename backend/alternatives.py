@@ -42,16 +42,39 @@ def room_centers(floor):
     return centers
 
 
+def _fixed_seating(apt, catalog):
+    names = {key: f['name'].casefold().strip() for key, f in catalog.items()}
+    benches = {'банкетка', 'банкетка ресторанная'}
+    venue = apt.get('name', '').casefold()
+    if not any(s in venue for s in ('ресторан', 'кафе', 'бистро', 'restaurant', 'cafe')) and not (
+            'банкетка ресторанная' in names.values() or
+            'барная стойка' in names.values() and benches.intersection(names.values())):
+        return set()
+    fixed = {key for key, name in names.items() if name in benches}
+    if fixed:
+        fixed.update(key for key, name in names.items() if 'стол' in name.split())
+    if 'барная стойка' in names.values():
+        fixed.update(key for key, name in names.items() if name in ('барная стойка', 'барный стул'))
+    return fixed
+
+
 def redesign(apt, variant, plan, before, *, space=False, center=False):
     deadline = monotonic() + 1.5
     floor = _Floor(apt, plan)
     catalog = {f['id']: f for f in apt['furniture']}
+    fixed = _fixed_seating(apt, catalog)
+    swings = 0
+    if fixed:
+        # Reserve both possible swing directions; the plan does not specify hinges.
+        for x, y, a, b in floor.doors:
+            dx, dy = a - x, b - y
+            swings |= floor.clipped_box(x - dy, y - dx, a + dy, b + dx)
     near = {w['items'][0] for w in apt['wishes'] if w['type'] == 'near_window'}
     required = {w['id'] for w in before['wishes'] if w['met']}
 
     def acceptable(report):
         met = {w['id'] for w in report['wishes'] if w['met']}
-        return report['valid'] and (required <= met if space else len(met) >= len(required))
+        return report['valid'] and (required <= met if space or fixed else len(met) >= len(required))
     items = [p.copy() for p in plan['items']]
     trial = dict(plan, items=items)
     rng = Random(str([(p['x'], p['y']) for p in items]))
@@ -78,12 +101,16 @@ def redesign(apt, variant, plan, before, *, space=False, center=False):
         if monotonic() >= deadline:
             break
         key = p['id']
+        if key in fixed:
+            continue
         size, role = tuple(catalog[key]['size']), _role(catalog[key])
         mask, ox, oy = boxes[key]
         other = occupied & ~mask
         options = []
         for c in floor.candidates(size, key in near or role == 'desk', role, deadline):
-            if c.occupied & other:
+            if c.occupied & (other | swings):
+                continue
+            if fixed and not mask & floor.rooms[c.room-1]:
                 continue
             w, h = (n//STEP for n in (size[::-1] if c.angle % 180 else size))
             distance = ((c.x+w/2-ox)**2 + (c.y+h/2-oy)**2)**0.5
@@ -99,7 +126,8 @@ def redesign(apt, variant, plan, before, *, space=False, center=False):
                     continue
             if space:
                 area = measure(other | c.occupied)
-                if area > current:
+                # The original pass counter can already clip a remodel door by 10 cm.
+                if area > current or (area == current and mask & swings):
                     options.append((area, c.contact - 500*bool(c.clearance & other), c))
             else:
                 options.append((0, score + rng.uniform(0, 100), c))
@@ -116,8 +144,9 @@ def redesign(apt, variant, plan, before, *, space=False, center=False):
                 moved += 1
                 break
             p.update(original)
-    if moved:
-        result = orient(apt, trial)
+    if moved and not occupied & swings and (not space or current > initial):
+        # A free-space facing pass would turn the stools away from the bar.
+        result = trial if fixed else orient(apt, trial)
         report = validate(apt, variant, result)
         if acceptable(report):
             return result, report, (initial, current) if space else moved

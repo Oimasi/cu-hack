@@ -276,6 +276,14 @@
           "apartment": {
             "$ref": "#/components/schemas/Apartment"
           },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/Turn"
+            },
+            "maxItems": 4,
+            "title": "History",
+            "type": "array"
+          },
           "plan": {
             "anyOf": [
               {
@@ -322,6 +330,11 @@
       "Description": {
         "additionalProperties": false,
         "properties": {
+          "allow_estimates": {
+            "default": false,
+            "title": "Allow Estimates",
+            "type": "boolean"
+          },
           "answers": {
             "items": {
               "$ref": "#/components/schemas/Answer"
@@ -1089,6 +1102,29 @@
         "title": "Solution",
         "type": "object"
       },
+      "Turn": {
+        "additionalProperties": false,
+        "properties": {
+          "reply": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Reply",
+            "type": "string"
+          },
+          "request": {
+            "maxLength": 800,
+            "minLength": 1,
+            "title": "Request",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request",
+          "reply"
+        ],
+        "title": "Turn",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -1240,6 +1276,50 @@
           "items"
         ],
         "title": "Wish",
+        "type": "object"
+      },
+      "WishReply": {
+        "additionalProperties": false,
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "wishes": {
+            "items": {
+              "$ref": "#/components/schemas/Wish"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "Wishes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "wishes",
+          "message"
+        ],
+        "title": "WishReply",
+        "type": "object"
+      },
+      "WishRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "apartment": {
+            "$ref": "#/components/schemas/Apartment"
+          },
+          "text": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "apartment"
+        ],
+        "title": "WishRequest",
         "type": "object"
       },
       "WishResult": {
@@ -1820,6 +1900,44 @@
           }
         },
         "summary": "Check"
+      }
+    },
+    "/api/wishes": {
+      "post": {
+        "operationId": "parse_wishes_api_wishes_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WishRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WishReply"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Parse Wishes"
       }
     }
   }

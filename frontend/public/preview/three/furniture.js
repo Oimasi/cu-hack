@@ -136,6 +136,14 @@ export function furnish(name,width,depth,parent,{box,round,group,mesh,ball,taper
     b(chrome,0,67,-29,49,3,2,1)
     for(const x of [-21,-13,13,21])r(steel,x,81,-28,3,4).rotation.x=Math.PI/2
     b(black,0,81,-27,15,7,2,.8)
+  }else if(/барный стул/i.test(name)){
+    size(60,50)
+    legs(23,18,70,walnut,4)
+    b(brass,0,29,-18,46,3,3,1)
+    b(walnut,0,70,0,58,4,48,2)
+    b('#23594e:linen',0,75,-3,60,6,44,3)
+    for(const s of both)b(walnut,s*23,85,21,4,30,4,1)
+    b('#23594e:linen',0,98,21,60,20,8,4)
   }else if(/банкетк/i.test(name)){
     const sofa=/диван/i.test(name),back=sofa||/ресторан/i.test(name)
     const velvet=(sofa?'#98443e':back?'#23594e':'#bf7043')+':linen'

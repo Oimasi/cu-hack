@@ -1,7 +1,6 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, onUnmounted, reactive, ref, shallowRef, watch } from 'vue'
 import { CATALOG } from '../catalog'
-import { parseCommands } from '../commands'
 import type { Apartment, Furniture, Wish } from '../types'
 import PlanSvg from './PlanSvg.vue'
 import VoiceButton from './VoiceButton.vue'
@@ -15,7 +14,9 @@ const emit = defineEmits<{
 
 const counts = reactive<Record<string, number>>({ bed: 1, desk: 1, wardrobe: 1, armchair: 1 })
 const optional = reactive<Record<string, boolean>>({ armchair: true })
-const wishText = ref('стол у окна, кровать и стол в разных комнатах')
+const wishText = ref('')
+const message = ref('')
+const pending = shallowRef<AbortController>()
 
 const furniture = computed<Furniture[]>(() => {
   const out: Furniture[] = []
@@ -34,12 +35,13 @@ const total = computed(() => furniture.value.length)
 
 const draft = computed<Apartment>(() => ({ ...props.geometry, furniture: furniture.value, wishes: [] }))
 
-const understood = computed(() => {
-  if (!wishText.value.trim()) return { wishes: [] as Wish[], said: [] as string[], missed: [] as string[] }
-  const p = parseCommands(wishText.value, draft.value)
-  const wishes = p.actions.flatMap(a => (a.type === 'addWish' ? [a.wish] : []))
-  return { wishes, said: p.said.filter(x => x.startsWith('Пожелание')), missed: p.missed }
-})
+function cancelRequest() {
+  pending.value?.abort()
+  pending.value = undefined
+  message.value = ''
+}
+watch([wishText, draft, () => props.busy], cancelRequest, { deep: true })
+onUnmounted(cancelRequest)
 
 function bump(kind: string, d: number) {
   const next = Math.max(0, Math.min(4, (counts[kind] ?? 0) + d))
@@ -47,8 +49,45 @@ function bump(kind: string, d: number) {
   counts[kind] = next
 }
 
-function submit() {
-  emit('solve', { ...draft.value, wishes: understood.value.wishes.slice(0, 8) })
+async function submit() {
+  const text = wishText.value.trim()
+  const apartment = draft.value
+  if (!text) return emit('solve', apartment)
+
+  const request = new AbortController()
+  pending.value = request
+  message.value = ''
+  try {
+    const response = await fetch('/api/wishes', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, apartment }),
+      signal: AbortSignal.any([request.signal, AbortSignal.timeout(30000)]),
+    })
+    const data = await response.json()
+    if (request.signal.aborted) return
+    if (!response.ok) {
+      const detail = data?.detail?.message ?? data?.detail ?? data?.message
+      if (typeof detail !== 'string' || !detail.trim()) throw new Error()
+      message.value = detail
+      return
+    }
+    const wishes: Wish[] = data?.wishes
+    if (!Array.isArray(wishes) || !wishes.every(w => typeof w?.id === 'string'
+      && ['near_window', 'same_room', 'separate', 'exclusive_room'].includes(w.type)
+      && Array.isArray(w.items) && w.items.length && w.items.every(id => apartment.furniture.some(f => f.id === id)))) {
+      throw new Error()
+    }
+    if (!wishes.length) {
+      message.value = typeof data.message === 'string' && data.message.trim()
+        ? data.message : 'Уточните, какую мебель и где поставить. Например: «Стол у окна».'
+      return
+    }
+    emit('solve', { ...apartment, wishes })
+  } catch {
+    if (!request.signal.aborted) message.value = 'Не удалось проверить пожелания. Нажмите «Расставить мебель» ещё раз.'
+  } finally {
+    if (pending.value === request) pending.value = undefined
+  }
 }
 function onlyFurniture() {
   emit('generate', CATALOG.filter(c => counts[c.kind]).map(c => ({
@@ -61,7 +100,7 @@ function onlyFurniture() {
   <div class="builder">
     <div class="preview" aria-hidden="false">
       <PlanSvg :apt="draft" :plan="null" variant="base" :editable="false" />
-      <button class="btn btn--small edit" @click="emit('back')">Изменить план</button>
+      <button class="btn btn--small edit" @click="cancelRequest(); emit('back')">Изменить план</button>
     </div>
 
     <div class="form">
@@ -83,18 +122,15 @@ function onlyFurniture() {
       <fieldset>
         <legend>Пожелания</legend>
         <div class="wishbox">
-          <textarea v-model="wishText" class="input" rows="2" placeholder="Например: стол у окна, кровать и шкаф в одной комнате" />
+          <textarea v-model="wishText" aria-label="Пожелания" class="input" rows="2" placeholder="Например: стол у окна, кровать и шкаф в одной комнате" />
           <VoiceButton @text="t => (wishText = t)" />
         </div>
-        <ul class="understood" aria-live="polite">
-          <li v-for="w in understood.said" :key="w" class="chip chip--live">{{ w.replace('Пожелание: ', '') }}</li>
-          <li v-for="m in understood.missed" :key="m" class="chip chip--bad">Не понял: «{{ m }}»</li>
-        </ul>
+        <span class="lbl" role="status">{{ pending ? 'Проверяем пожелания…' : message }}</span>
       </fieldset>
 
       <div class="actions">
-        <button class="btn btn--primary" :disabled="busy || !total" @click="submit">Расставить мебель</button>
-        <button v-if="!embedded" class="btn btn--quiet" :disabled="busy || !total" @click="onlyFurniture">Контур придумает сервис</button>
+        <button class="btn btn--primary" :disabled="busy || !!pending || !total" @click="submit">Расставить мебель</button>
+        <button v-if="!embedded" class="btn btn--quiet" :disabled="busy || !!pending || !total" @click="onlyFurniture">Контур придумает сервис</button>
       </div>
     </div>
   </div>
@@ -126,7 +162,7 @@ legend { font: 600 16px var(--font-display); margin-bottom: 8px; display: flex; 
 .opt { grid-column: 1 / -1; font-size: 12.5px; color: var(--ink-2); display: flex; gap: 6px; align-items: center; padding-bottom: 4px; }
 .wishbox { display: flex; gap: 8px; align-items: start; }
 .wishbox textarea { resize: vertical; }
-.understood { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.lbl:empty { display: none; }
 .actions { display: flex; gap: 10px; flex-wrap: wrap; }
 @media (max-width: 860px) {
   .builder { grid-template-columns: 1fr; }

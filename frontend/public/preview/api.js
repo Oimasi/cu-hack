@@ -4,7 +4,7 @@ function detail(d){
 }
 async function post(path,data,signal){
  const response=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal:AbortSignal.any([signal,AbortSignal.timeout(60000)])})
- if(!response.ok){const body=await response.json().catch(()=>({}));throw Error(`HTTP ${response.status} · ${detail(body.detail)}`)}
+  if(!response.ok){const body=await response.json().catch(()=>({}));throw Object.assign(Error(`HTTP ${response.status} · ${detail(body.detail)}`),{code:body.detail?.code})}
  return response
 }
 export async function solve(a,signal,event,endpoint='solve'){
@@ -15,7 +15,7 @@ export async function solve(a,signal,event,endpoint='solve'){
   for(const line of lines){
    if(!line.trim())continue
    const msg=JSON.parse(line)
-   if(msg.type==='error')throw Error(detail(msg.detail))
+    if(msg.type==='error')throw Object.assign(Error(detail(msg.detail)),{code:msg.detail?.code})
    if(msg.type==='done'){
     if(!msg.data?.result?.id||msg.data.result.id!==(endpoint==='solve'?a.id:msg.data.apartment?.id)||!msg.data.reports||!msg.data.result.base||!msg.data.result.remodel)throw Error('Неполный ответ сервера')
     return msg.data

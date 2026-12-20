@@ -1,4 +1,5 @@
-import {measure,price,changes,months,balance,labor,purchases} from './estimate.js'
+import {measure,price,changes,months,balance,labor,purchases,inventory} from './estimate.js'
+import {restaurant} from './restaurant.js'
 import {rates} from './rates.js'
 
 function equal(actual,expected){
@@ -15,7 +16,20 @@ equal(labor([0,670],{addArea:'1000',height:'2.7'}),18090)
 equal(labor([100,670],{remove:'500',addArea:'1000',height:'3'}),20600)
 equal(labor([0,670],{add:'500',height:'3'}),3350)
 equal(labor([0,670],{height:''}),null)
-equal(purchases([{id:'A'},{id:'A'},{id:'B'},{id:'C'}],{A:{product:{price:1500}},B:{product:{price:null}}}),{sum:1500,missing:1})
+const items=restaurant.furniture.map(f=>({...f,name:f.name.replace(/^Банкетка$/,'Банкетка ресторанная')}))
+const demo={a:{furniture:items},result:{base:{items:items.slice(1)},remodel:{items:[...items,items[0]]}}}
+const rows=inventory(demo),all=purchases(rows,'remodel')
+equal(rows.map(r=>r.remodel),[3,6,1,2,1,1])
+equal([all.count,all.missing,all.sum>3726],[14,0,true])
+equal(purchases(rows,'base').sum,all.sum-rows[0].price)
+rows[1].owned=true
+equal(purchases(rows,'remodel'),{sum:all.sum-6*rows[1].price,count:8,owned:6,missing:0})
+demo.appearances={F1:{product:{price:1500}}}
+equal(purchases(inventory(demo),'remodel').sum,all.sum-rows[0].price+1500)
+const original={...demo,appearances:{},result:{base:demo.result.remodel}}
+equal(purchases(inventory(demo,{},original),'base').sum,all.sum)
+demo.result.remodel.items=[{id:'unknown'},{id:'unknown'}]
+equal(purchases(inventory(demo),'remodel'),{sum:0,count:1,owned:0,missing:1})
 equal(measure([wall(100)],{remove:['W100'],add:[wall(100,140)]}),{lengths:[40,40],shifts:[]})
 equal(measure([wall(100)],{remove:['W100'],add:[wall(200),wall(300)]}).shifts,[])
 const work={a:{furniture:[{id:'D',name:'Стол'},{id:'K',name:'Кресло'}],wishes:[{id:'x'},{id:'y'}]},

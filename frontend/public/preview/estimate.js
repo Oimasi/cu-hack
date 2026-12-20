@@ -1,5 +1,6 @@
 import {esc} from './plans.js'
 import {rates} from './rates.js'
+import {furnitureRates} from './furniture-rates.js'
 
 const diff=(a,b)=>[...a].filter(x=>!b.has(x))
 
@@ -52,15 +53,39 @@ export function labor(lengths,data){
  return price(lengths,keys.map(k=>data[k]??defaults[k]),keys.map((k,i)=>k===kinds[i]?1:data.height??rates.height))
 }
 
-export function purchases(items,appearances){
- let cents=0,missing=0
- for(const id of new Set(items.map(item=>item.id))){
-  const product=appearances?.[id]?.product
-  if(!product)continue
-  if(Number.isFinite(product.price)&&product.price>0)cents+=Math.round(product.price*100)
-  else missing++
+export function inventory(work,settings={},original=work){
+ const groups=new Map()
+ for(const variant of ['remodel','base']){
+  const {a,result,appearances}=variant==='base'?original:work
+  const catalog=new Map(a.furniture.map(f=>[f.id,f]))
+  const seen=new Set()
+  for(const item of result[variant]?.items??[]){
+   if(seen.has(item.id))continue
+   seen.add(item.id)
+   const f=catalog.get(item.id)??item,product=appearances?.[item.id]?.product
+   const actual=Number.isFinite(product?.price)&&product.price>0?product.price:null
+   const key=JSON.stringify([f.name??item.id,f.size,product?.id,product?.url,actual])
+   if(!groups.has(key)){
+    const rate=actual?null:furnitureRates.find(r=>r.pattern.test(f.name))
+    const initial=actual??rate?.price??'',saved=settings[key]
+    groups.set(key,{key,name:f.name??item.id,rate,actual,initial,price:saved?.price??initial,owned:saved?.owned??false,base:0,remodel:0})
+   }
+   groups.get(key)[variant]++
+  }
  }
- return {sum:cents/100,missing}
+ return [...groups.values()]
+}
+
+export function purchases(rows,variant){
+ let cents=0,missing=0,count=0,owned=0
+ for(const row of rows){
+  const n=row[variant]
+  if(row.owned){owned+=n;continue}
+  count+=n
+  if(row.price>0)cents+=n*Math.round(row.price*100)
+  else missing+=n
+ }
+ return {sum:cents/100,count,owned,missing}
 }
 
 const ready=(work,v)=>!work.result[v]?.reason&&work.result[v]?.items&&work.reports[v]?.valid
@@ -87,7 +112,7 @@ const rub=n=>number(n)+' ₽'
 const metres=cm=>number(cm/100)+' м'
 const amount='type="number" inputmode="decimal" step="0.01" max="999999999"'
 const field=(key,label)=>`<label>${label}<input ${amount} min="${key==='height'?0.01:0}" data-value="${key}" placeholder="Укажите"></label>`
-let button,panel,project,work,book,key,measurements,delta,storageError
+let button,panel,project,work,book,key,measurements,delta,storageError,rows
 const get=s=>panel.querySelector(s)
 
 function save(){
@@ -99,7 +124,7 @@ function save(){
 function load(a){
  key='estimate:v1:'+JSON.stringify([a.id,a.name,a.outline,a.entry,a.windows,a.walls,a.furniture,a.wishes])
  storageError=false
- book={expenses:[]}
+ book={expenses:[],goods:{}}
  try{
   const data=JSON.parse(localStorage.getItem(key))
   if(!data)return
@@ -109,6 +134,8 @@ function load(a){
   }
   if(!Array.isArray(data.expenses)||!data.expenses.every(e=>typeof e.note==='string'&&Number.isSafeInteger(e.cents)&&e.cents>0))throw Error()
   for(const k of [...kinds,...Object.keys(defaults)])if(data[k]==='')delete data[k]
+  data.goods??={}
+  if(typeof data.goods!=='object'||Array.isArray(data.goods)||!Object.values(data.goods).every(g=>typeof g?.owned==='boolean'&&(g.price===''||Number.isFinite(g.price)&&g.price>0&&g.price<=999999999)))throw Error()
   book=data
  }catch{storageError=true}
 }
@@ -124,9 +151,10 @@ function compare(){
  const {a,result,reports}=work
  const cards=['base','remodel'].map((v,i)=>{
   const p=result[v],r=reports[v],w=r?.wishes||[]
-  const detail=ready(work,v)?`Пожелания: ${w.filter(t=>t.met).length} из ${w.length}<br>Предметы: ${p.items.length}`:
+  const goods=purchases(rows,v)
+  const detail=ready(work,v)?`Пожелания: ${w.filter(t=>t.met).length} из ${w.length}<br>Купить: ${goods.count} шт.<br>Уже есть: ${goods.owned} шт.`:
    p?.reason?`Нет решения: ${esc(p.reason)}`:r?'Есть нарушения':'Нет проверки'
-  return `<div><b>${i?'С ремонтом':'Без ремонта'}</b><div>${detail}</div><b data-total>${ready(work,v)&&!i?rub(purchases(p.items,work.appearances).sum):'—'}</b></div>`
+  return `<div><b>${i?'С ремонтом':'Без ремонта'}</b><div>${detail}</div><b data-total="${v}">—</b></div>`
  }).join('')
  let html=`<div class="est-cards">${cards}</div>`
  if(!delta)return html+'<p>Для сравнения нужны два допустимых варианта.</p>'
@@ -142,27 +170,31 @@ function compare(){
  return html+row('Теперь выполнено',delta.gained,wish)+row('Больше не выполнено',delta.lost,wish)+row('Поместилось дополнительно',delta.added,item)+row('Не поместилось',delta.removed,item)
 }
 
+const estimateText=(cost,goods)=>cost==null?'Уточните ставки':goods.missing?(goods.count===goods.missing&&!cost?'Нет цен':`От ${rub(cost)} · неполная сумма`):rub(cost)
+
 function totals(){
  const jobs=measurements?labor(measurements.lengths,book):null
- const goods=purchases(work.result.remodel?.items??[],work.appearances)
+ const goods=purchases(rows,'remodel')
  const cost=jobs==null?null:jobs+goods.sum
  const paid=book.expenses.reduce((sum,e)=>sum+e.cents,0)/100
  const moved=measurements&&measurements.lengths.some(Boolean)
- button.textContent=['Смета',cost!=null?rub(cost):'',moved?'Стоит ли переносить стену?':''].filter(Boolean).join(' · ')
+ button.textContent=['Смета',cost!=null?estimateText(cost,goods):'',moved?'Стоит ли переносить стену?':''].filter(Boolean).join(' · ')
  if(!panel.open)return
  get('[data-paid]').textContent=book.expenses.length?rub(paid):'Нет записей'
+ const base=purchases(rows,'base')
+ if(ready(work,'base'))get('[data-total=base]').textContent=estimateText(base.sum,base)
  if(!measurements)return
- const total=cost==null?'Уточните данные':rub(cost)
+ const total=estimateText(cost,goods)
  get('[data-cost]').textContent=total
- panel.querySelectorAll('[data-total]')[1].textContent=total
- get('[data-parts]').textContent=`Работы: ${jobs==null?'—':rub(jobs)} · Покупки: ${rub(goods.sum)}`+(goods.missing?` · Без цены: ${goods.missing} шт. (не учтены)`:'')
+ get('[data-total=remodel]').textContent=total
+ get('[data-parts]').textContent=`Оснащение · купить ${goods.count} шт.: ${estimateText(goods.sum,goods)}. Уже есть: ${goods.owned} шт.\nДоплата за перепланировку: ${jobs==null?'—':rub(jobs)}.`+(goods.missing?`\nБез цены: ${goods.missing} шт. — не учтены.`:'')
  const left=balance(paid,cost)
- get('[data-left]').textContent=left==null?'Проверьте ставки и высоту.':left<0?`Перерасход: ${rub(-left)}`:left===0&&paid?'Оплачено полностью':`Осталось оплатить: ${rub(left)}`
+ get('[data-left]').textContent=left==null?'Проверьте ставки и высоту.':goods.missing?`Осталось по известным ценам: ${rub(Math.max(0,left))}`:left<0?`Перерасход: ${rub(-left)}`:left===0&&paid?'Оплачено полностью':`Осталось оплатить: ${rub(left)}`
  const mark=get('[data-mark]')
  mark.disabled=!(jobs>0)||book.expenses.some(e=>e.jobs===true)
  mark.textContent=jobs>0&&mark.disabled?'Оплата работ записана':`Отметить работы оплаченными${jobs?' · '+rub(jobs):''}`
  const gap=balance(cost,book.budget)
- get('[data-balance]').textContent=gap==null?'':gap<0?`Сверх бюджета: ${rub(-gap)}`:`Остаток бюджета: ${rub(gap)}`
+ get('[data-balance]').textContent=gap==null?'':(gap<0?`Сверх бюджета: ${rub(-gap)}`:`Остаток бюджета: ${rub(gap)}`)+(goods.missing?' · только известные цены':'')
  const term=months(jobs,book.loss??'',book.profit)
  get('[data-term]').textContent=term==null?'Введите дополнительную прибыль больше нуля и потери за простой (0, если их нет).':`Работы и простой: ${rub(jobs+Number(book.loss))}. Без учёта покупок окупятся за ${term} мес. (округлено вверх).`
 }
@@ -172,21 +204,41 @@ function expenses(){
  totals()
 }
 
+function lineTotal(row){
+ const n=measurements?row.remodel:row.base
+ return !n?'Только без ремонта':row.owned?'Не покупаем':row.price>0?rub(n*Math.round(row.price*100)/100):'Нет цены'
+}
+
+function furniture(){
+ return [false,true].map(owned=>{
+  const lines=rows.map((r,i)=>{
+   if(r.owned!==owned)return ''
+   const source=r.actual?'Цена товара':r.rate?`Ориентир: <a href="${esc(r.rate.url)}" target="_blank" rel="noopener noreferrer">${esc(r.rate.source)}</a>`:'Укажите цену за штуку'
+   const quantity=delta&&r.base!==r.remodel?`Без ремонта: ${r.base} шт. · С ремонтом: ${r.remodel} шт.`:`${measurements?r.remodel:r.base} шт.`
+   return `<div class="est-item"><b>${esc(r.name)}</b><strong data-subtotal="${i}">${lineTotal(r)}</strong>
+   <small>${quantity}${owned?'':` · ${source}${r.initial?` (${rub(r.initial)})`:''}`}</small>
+   ${owned?'':`<label><input ${amount} min="0.01" data-price="${i}" aria-label="${esc(r.name)}, ₽ за штуку" value="${r.price}" placeholder="Цена"> ₽/шт.</label>`}
+   <label><input type="checkbox" data-owned="${i}" ${owned?'checked':''} aria-label="Уже есть: ${esc(r.name)}">Уже есть</label></div>`
+  }).join('')
+  return lines?`<h3>${owned?'Уже есть':'Покупки'} · ${measurements?'с ремонтом':'без ремонта'}</h3>${lines}`:''
+ }).join('')
+}
+
 function draw(){
- const fields=measurements?`<h3>Перегородки</h3>
+ const fields=measurements?`${measurements.lengths.some(Boolean)?`<h3>${measurements.lengths[0]&&measurements.lengths[0]===measurements.lengths[1]&&!measurements.shifts.length?'Перенос проёма':'Перегородки'} · работы по ГКЛ</h3>
  ${measurements.shifts.map(([id,n])=>`<p>Смещение стены ${esc(id)}: <b>${metres(n)}</b></p>`).join('')}
- <small>Без проёмов, совпадающих участков и отделки. Начальные ставки: <a href="${esc(rates.url)}" target="_blank" rel="noopener noreferrer">${esc(rates.source)}</a>.</small>
+ <small>Только демонтаж и монтаж ГКЛ на изменённых участках. Отделка, усиление проёма и материалы не включены. Ставки: <a href="${esc(rates.url)}" target="_blank" rel="noopener noreferrer">${esc(rates.source)}</a>.</small>
  ${measurements.lengths.map((n,i)=>{
   const k=rateKey(book,kinds[i])
   return n?field(k,`${i?'Монтаж':'Демонтаж'} · ${metres(n)}, ₽/${k===kinds[i]?'пог. м':'м²'}`):''
  }).join('')}
- ${measurements.lengths.some((n,i)=>n&&rateKey(book,kinds[i])!==kinds[i])?field('height','Высота перегородок, м'):''}
+ ${measurements.lengths.some((n,i)=>n&&rateKey(book,kinds[i])!==kinds[i])?field('height','Высота перегородок, м'):''}`:''}
  ${field('budget','Бюджет с покупками, ₽')}
  <p data-balance aria-live="polite"></p>
  <details><summary>Для бизнеса · срок окупаемости</summary>
  ${field('profit','Доп. чистая прибыль, ₽/мес.')}${field('loss','Разовые потери от простоя, ₽')}
  <p data-term aria-live="polite"></p></details>`:''
- get('[data-content]').innerHTML=`<h3>Стоит ли делать ремонт?</h3>${compare()}${fields}`
+ get('[data-content]').innerHTML=`<h3>Стоит ли делать ремонт?</h3>${compare()}${fields}${furniture()}`
  get('[data-cost]').textContent='Нет расчёта'
  get('[data-parts]').textContent=get('[data-left]').textContent=''
  get('[data-mark]').hidden=!measurements?.lengths.some(Boolean)
@@ -205,7 +257,7 @@ function mount(){
  panel=document.createElement('dialog');panel.id='estimate';panel.setAttribute('aria-labelledby','estimate-title')
  panel.innerHTML=`<div class="est-head"><h2 id="estimate-title">Смета</h2><button aria-label="Закрыть смету">×</button></div>
  <div role="alert" class="warning"></div>
- <div class="est-summary" aria-live="polite"><div>Предварительная стоимость <b data-cost></b></div><div>Уже оплачено <b data-paid></b></div></div>
+ <div class="est-summary" aria-live="polite"><div>С ремонтом · ориентир <b data-cost></b></div><div>Уже оплачено <b data-paid></b></div></div>
  <p data-parts></p><p data-left></p><button data-mark></button>
  <div data-content></div>
  <h3>Оплачено</h3>
@@ -222,6 +274,21 @@ function mount(){
   save();expenses()
  }
  panel.oninput=({target:t})=>{
+  const index=t.dataset.price??t.dataset.owned
+  if(index!==undefined){
+   const row=rows[index]
+   if(t.type==='checkbox')row.owned=t.checked
+   else row.price=t.validity.valid&&t.value?t.valueAsNumber:''
+   book.goods[row.key]={owned:row.owned,price:row.price}
+   save()
+   if(t.type==='checkbox'){
+    draw();get(`[data-owned="${index}"]`).focus({preventScroll:true})
+   }else{
+    get(`[data-subtotal="${index}"]`).textContent=lineTotal(row)
+    totals()
+   }
+   return
+  }
   if(!t.dataset.value)return
   book[t.dataset.value]=t.validity.valid?t.value:''
   save();totals()
@@ -245,7 +312,9 @@ export function updateEstimate(active){
  if(project!==active){
   panel.close();get('form').reset();project=active;load(active.original?.a||active.work.a)
  }
- work=active.work
+ const original=active.original??active.work
+ work={...active.work,result:{...active.work.result,base:original.result.base},reports:{...active.work.reports,base:original.reports.base}}
+ rows=inventory(work,book.goods,original)
  measurements=ready(work,'remodel')?measure(work.a.walls,work.result.remodel):null
  delta=changes(work)
  if(panel.open)draw();else totals()

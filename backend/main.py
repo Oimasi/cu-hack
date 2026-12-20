@@ -7,6 +7,7 @@ from pydantic import BaseModel
 
 from coordination import router as coordination_router
 from market import router as market_router
+from wish_language import router as wishes_router
 from commands import Command, Reply, execute
 from geometry import validate
 from interpret import Clarification, Description, Interpretation, clarify, extract_with_warnings
@@ -23,6 +24,7 @@ app = FastAPI(
 )
 app.include_router(coordination_router)
 app.include_router(market_router)
+app.include_router(wishes_router)
 
 
 class Health(BaseModel):

@@ -8,7 +8,7 @@ def best(apt, variant):
     if len(furniture) != 14 or len(apt['walls']) != 1 or len(apt['outline']) != 4:
         return None
     tables = [f for f in furniture if 'стол' in f['name'].casefold().split()]
-    benches = [f for f in furniture if f['name'] == 'Банкетка']
+    benches = [f for f in furniture if f['name'] in ('Банкетка', 'Банкетка ресторанная')]
     stools = [f for f in furniture if f['name'] == 'Барный стул']
     by_name = {f['name']: f for f in furniture}
     counters = ('Барная стойка', 'Стойка хостес', 'Стойка выдачи')
@@ -59,6 +59,10 @@ def best(apt, variant):
             return None
         put(stool, x - depth - 10, y + (quarter * length - 2 * width) // 40 * 10, 270)
     put(host, stop + 60, front + 100, 180)
-    put(pickup, centre - pickup['size'][0] // 20 * 10, max(ys) - 90 - pickup['size'][1], 180)
+    pickup_y = max(ys) - 90 - pickup['size'][1]
+    opening = door if remodel else wall.get('door')
+    if not opening or pickup_y < rear + abs(opening[2] - opening[0]) + 20:
+        return None
+    put(pickup, centre - pickup['size'][0] // 20 * 10, pickup_y, 180)
     report = validate(apt, variant, plan)
     return (plan, report) if report['valid'] else None

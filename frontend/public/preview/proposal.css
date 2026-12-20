@@ -1,7 +1,6 @@
 #command #proposal-open{width:auto;padding:0 14px;font-size:14px;margin:6px 6px 0 0;color:var(--accent)}
 #proposal{width:min(920px,100%);height:94dvh;margin:auto;padding:0;border-radius:16px;overscroll-behavior:contain}
-.proposal-tools{display:flex;align-items:center;gap:8px;position:sticky;top:0;background:#eef4f1;padding:12px 20px;z-index:1}
-.proposal-tools select{width:auto;margin-right:auto;cursor:pointer}
+.proposal-tools{display:flex;justify-content:flex-end;align-items:center;gap:8px;position:sticky;top:0;background:#eef4f1;padding:12px 20px;z-index:1}
 .proposal-tools button:last-child{font-size:23px;padding:4px 12px}
 #proposal-sheet{padding:clamp(16px,4vw,48px);background:white;line-height:1.45;font-variant-numeric:tabular-nums}
 .proposal-date,.proposal-total{color:var(--pine);font-weight:600;border-top:3px solid;padding-top:12px}
@@ -27,7 +26,6 @@
 @media screen and (max-width:640px){
  #proposal{height:100dvh;border-radius:0}
  .proposal-tools{padding:8px;gap:6px}
- .proposal-tools select{width:100%;font-size:16px}
  .proposal-tools button{flex:none;padding-inline:7px;height:44px}
  .proposal-overview{display:block;margin:16px 0 24px}
  .proposal-plan svg{height:240px;margin-bottom:12px}

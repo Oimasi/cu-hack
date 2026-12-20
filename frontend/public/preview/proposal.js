@@ -8,10 +8,9 @@ button.type='button';button.id='proposal-open';button.textContent='Предло�
 button.setAttribute('aria-haspopup','dialog')
 dialog.id='proposal';dialog.setAttribute('aria-label','Коммерческое предложение')
 dialog.innerHTML=`<div class="proposal-tools">
- <select aria-label="План для предложения"><option value="base">Без перепланировки</option><option value="remodel">Перепланировка</option></select>
  <button class="primary">Печать / PDF</button><button aria-label="Закрыть предложение">×</button>
 </div><div id="proposal-sheet"></div>`
-const [variant,print,close,sheet]=dialog.querySelectorAll('select,button,#proposal-sheet')
+const [print,close,sheet]=dialog.querySelectorAll('button,#proposal-sheet')
 const owned=new WeakMap()
 const money=value=>value.toLocaleString('ru-RU',{maximumFractionDigits:2})+' ₽'
 let work
@@ -22,18 +21,17 @@ export function updateProposal(active){
  const next=active?.live?null:active?.work
  if(work!==next&&dialog.open)dialog.close()
  work=next
- for(const option of variant.options)option.disabled=!Array.isArray(work?.result[option.value]?.items)
- button.hidden=![...variant.options].some(o=>!o.disabled)
+ button.hidden=!work
+ button.disabled=!Array.isArray(work?.result?.remodel?.items)
+ button.textContent=button.disabled?'КП недоступно: нет плана ПОСЛЕ':'Предложение'
+ if(button.disabled&&dialog.open)dialog.close()
  if(dialog.open)render()
 }
 
 button.onclick=()=>{
- const current=document.querySelector('#command select').value
- variant.value=Array.from(variant.options).find(o=>!o.disabled&&o.value===current)?.value||[...variant.options].find(o=>!o.disabled).value
  if(!owned.has(work))owned.set(work,new Set())
  render();dialog.showModal();dialog.scrollTop=0
 }
-variant.onchange=()=>{render();dialog.scrollTop=0}
 close.onclick=()=>dialog.close()
 print.onclick=()=>window.print()
 // Печать из фиксированного модального окна обрезает длинные спецификации.
@@ -51,7 +49,7 @@ function productLink(product){
 }
 
 function render(){
- const {a,result,appearances,reports}=work,v=variant.value,report=reports?.[v],items=result[v].items
+ const {a,result,appearances,reports}=work,report=reports?.remodel,{items,remove,add}=result.remodel
  const own=owned.get(work),byId=new Map(a.furniture.map(f=>[f.id,f]))
  const area=Math.abs(a.outline.reduce((sum,[x,y],i)=>{const [u,w]=a.outline[(i+1)%a.outline.length];return sum+x*w-y*u},0))/20000
  const wishes=a.wishes.map(w=>{
@@ -65,18 +63,18 @@ function render(){
    <td>1</td><td></td><td><label><input type="checkbox" aria-label="Уже есть: ${esc(f.name)}" ${own.has(id)?'checked':''}></label></td></tr>`
  }).join('')
  sheet.innerHTML=`<div class="proposal-date">Коммерческое предложение <time>${new Date().toLocaleDateString('ru-RU')}</time></div>
-  <h2>${esc(a.name||a.id)}</h2>${area.toLocaleString('ru-RU')} м² · ${esc(variant.selectedOptions[0].text)}
+  <h2>${esc(a.name||a.id)}</h2>${area.toLocaleString('ru-RU')} м² · План ПОСЛЕ
   ${report?.valid?'':`<p class="warning">${report?'Нарушений в плане: '+report.violations.length:'План ещё не проверен'}</p>`}
   <div class="proposal-overview"><div class="proposal-plan" role="img" aria-label="Чертёж расстановки"></div>
   <div><h3>Пожелания</h3>${wishes?`<ul>${wishes}</ul>`:'Не указаны'}
-  ${v==='remodel'?`<p>Перегородки: демонтаж — ${result[v].remove?.length||0}, монтаж — ${result[v].add?.length||0}</p>`:''}</div></div>
+  <p>Перегородки: демонтаж — ${remove?.length||0}, монтаж — ${add?.length||0}</p></div></div>
   <h3>Спецификация мебели · ${items.length} шт.</h3>
   ${rows?`<table><thead><tr><th>Предмет и размеры</th><th>Шт.</th><th>Стоимость</th><th>Уже есть</th></tr></thead><tbody>${rows}</tbody></table>`:'На плане нет мебели.'}
   <div class="proposal-total" role="status"></div>`
  const drawing=sheet.querySelector('.proposal-plan')
  drawing.style.setProperty('--wall',work.wallColor||'')
- drawing.innerHTML=plan(a,result,v==='remodel',false,report?.violations.flatMap(t=>t.items)||[],-1,appearances)
-  .replaceAll(`oak${v==='remodel'}`,'proposalOak').replaceAll(`light${v==='remodel'}`,'proposalLight')
+ drawing.innerHTML=plan(a,result,true,false,report?.violations.flatMap(t=>t.items)||[],-1,appearances)
+  .replaceAll('oaktrue','proposalOak').replaceAll('lighttrue','proposalLight')
  for(const node of drawing.querySelectorAll('.item')){
   node.classList.remove('item');node.removeAttribute('tabindex');node.removeAttribute('role')
  }

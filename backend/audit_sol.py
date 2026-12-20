@@ -4,7 +4,6 @@ Or pass one JSON array of {apartment,result,reports}. Synthetic plans only.
 
 import argparse
 import json
-import os
 from pathlib import Path
 
 import geometry as g
@@ -82,15 +81,14 @@ def prepare(apt, result):
 def audit(data, beds, timeout):
     from interpret import Description, _request
 
-    os.environ['DSLAB_MODEL'] = 'gpt-6.2-sol'
     issues = _request(Description(text=data), PROMPT, timeout=timeout, tokens=2200)['issues']
     if not isinstance(issues, list) or len(issues) > 2 * len(beds):
-        raise ValueError('Некорректный список замечаний Sol')
+        raise ValueError('Некорректный список замечаний модели')
     for issue in issues:
         if (not isinstance(issue, dict) or set(issue) != {'variant', 'id', 'fact', 'hypothesis'}
                 or not all(isinstance(v, str) and len(v) <= 400 for v in issue.values())
                 or not issue['fact'].strip() or (issue['variant'], issue['id']) not in beds):
-            raise ValueError('Некорректное замечание Sol или неизвестная кровать')
+            raise ValueError('Некорректное замечание модели или неизвестная кровать')
         issue['id'] = beds[issue['variant'], issue['id']]
     return issues
 
