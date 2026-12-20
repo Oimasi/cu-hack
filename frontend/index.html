@@ -1,14 +1,19 @@
-<!doctype html>
-<html lang="ru">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Метраж — планировка квартиры</title>
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%276%27 fill=%27%231f2326%27/%3E%3Cpath d=%27M7 25V7h18v18H7zM16 7v9h9%27 fill=%27none%27 stroke=%27%23fbfbf8%27 stroke-width=%272.5%27/%3E%3Cpath d=%27M16 16v9%27 stroke=%27%232747e8%27 stroke-width=%273%27/%3E%3C/svg%3E" />
-    <meta name="theme-color" content="#e9ebe6" />
-  </head>
-  <body>
-    <div id="app"></div>
-    <script type="module" src="/src/main.ts"></script>
-  </body>
-</html>
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Метраж · Сравнение планировок</title>
+<link rel="icon" href="data:,"><link rel="stylesheet" href="/preview/style.css">
+<header><strong><svg width="31" height="31" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="3"><path d="M2 30V3H30V30H19V12H12V30Z"/></svg>Метраж</strong>
+<input hidden type="file" accept=".json,application/json" id="file"><button class="primary" id="open">↑ Загрузить batch.json</button>
+<button disabled id="save" title="Только первоначальный расчёт всего файла, без ручных правок">↓ Скачать results.json</button><span id="progress" role="status"></span><details class="dropdown" id="apartments" hidden>
+ <summary aria-label="Выбрать квартиру"><span></span><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="m3 6 5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></summary>
+ <nav aria-label="Квартиры"></nav>
+</details></header>
+<div role="alert" id="notice"></div>
+<section><h1>Планировки</h1><small id="area"></small><details class="dropdown" id="display">
+ <summary aria-label="Настройки плана" title="Настройки плана"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M19.4 8.9 19.7 9.9 22.3 10.2 22.3 13.8 19.7 14.1 19.4 15.1 18.9 16.0 20.6 18.0 18.0 20.6 16.0 18.9 15.1 19.4 14.1 19.7 13.8 22.3 10.2 22.3 9.9 19.7 8.9 19.4 8.0 18.9 6.0 20.6 3.4 18.0 5.1 16.0 4.6 15.1 4.3 14.1 1.7 13.8 1.7 10.2 4.3 9.9 4.6 8.9 5.1 8.0 3.4 6.0 6.0 3.4 8.0 5.1 8.9 4.6 9.9 4.3 10.2 1.7 13.8 1.7 14.1 4.3 15.1 4.6 16.0 5.1 18.0 3.4 20.6 6.0 18.9 8.0Z"/><circle cx="12" cy="12" r="3.5"/></svg></summary>
+ <div id="panel"><aside><label><input checked type="checkbox" value="dim">Размеры</label><label><input checked type="checkbox" value="furn">Мебель</label><label><input checked type="checkbox" value="diff">Изменения</label></aside>
+<div class="zoom"><button id="minus" aria-label="Уменьшить">−</button><button id="fit" title="Вписать оба плана">100%</button><button id="plus" aria-label="Увеличить">+</button></div><button id="edit" disabled>Настроить квартиру</button></div></details></section>
+<div id="error" role="alert"></div><main></main>
+<footer><span><i></i>Несущая стена</span><span><i style="border-width:2px"></i>Перегородка</span><span><i style="border-color:var(--green)"></i>Монтаж</span><span><i style="border:0;border-top:3px dashed var(--red)"></i>Демонтаж</span></footer>
+<div id="tools"><button id="replay">▷ Повторить сборку</button><span id="hint" role="status"></span><button hidden id="rotate">↻ Повернуть на 90°</button><button id="reset" hidden disabled>Сбросить правки</button></div>
+<div id="reports"></div>
+<dialog aria-labelledby="title"><form><div class="row"><h2 id="title">Настройки квартиры</h2><button type="button" id="close" aria-label="Закрыть">×</button></div><div id="fields"></div><div role="alert" id="formError"></div><button class="primary">Пересчитать квартиру</button></form></dialog>
+<script type="module" src="/preview/app.js"></script></html>
