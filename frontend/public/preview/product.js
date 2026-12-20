@@ -1,10 +1,13 @@
+import {meetingKind} from './plans.js'
 const css=document.createElement('link')
 css.rel='stylesheet'
 css.href=new URL('./product.css',import.meta.url).href
 document.head.append(css)
 
-const kinds=[[/диван/i,'sofa'],[/кроват/i,'bed'],[/шкаф/i,'wardrobe'],[/кресл|стул/i,'chair'],[/стеллаж|полк/i,'shelf'],[/обед|журнальн/i,'table'],[/стол(?!иц|ов)/i,'desk']]
-const palette=[['Лён','#eee5d5'],['Дуб','#cca576'],['Орех','#88593e'],['Глина','#c57255'],['Шалфей','#8caa91'],['Хвоя','#235e52'],['Джинс','#547290'],['Графит','#41464c']]
+const kinds=[[/диван/i,'sofa'],[/кроват/i,'bed'],[/шкаф/i,'wardrobe'],[/кресл|стул|стуль/i,'chair'],[/стеллаж|полк/i,'shelf'],[/обед|кухонный стол/i,'table'],[/письмен|компьютер|рабоч|офис/i,'desk']]
+const cloth=[['Лён','#ede1ca'],['Песок','#c7aa91'],['Пыльная роза','#b98280'],['Терракота','#bd6548'],['Шалфей','#8da68d'],['Хвоя','#236454'],['Индиго','#40567d'],['Графит','#41464c']]
+const wood=[['Белёный ясень','#f4e9d8'],['Берёза','#eacda4'],['Дуб','#cca576'],['Тик','#ad7246'],['Орех','#774933'],['Венге','#48332e'],['Олива','#79806a'],['Морёный дуб','#343839']]
+const enamel=[['Фарфор','#f5f2e9'],['Кашемир','#c6b8aa'],['Охра','#d19a4a'],['Глина','#bd674b'],['Бордо','#773946'],['Эвкалипт','#618980'],['Балтика','#395675'],['Антрацит','#303437']]
 const isHex=value=>typeof value==='string'&&/^#[a-f\d]{6}$/i.test(value)
 const measure=size=>size.join(' × ')+' см'
 const fitsGrid=p=>p.size.every(n=>n%10===0)
@@ -50,26 +53,44 @@ export function setupProduct({onColor,onReplace,onClose}){
   color.style.setProperty('--finish',hex||'linear-gradient(120deg,#cca576 33%,#8caa91 33% 66%,#547290 66%)')
  }
  function finishes(){
-  const note=document.createElement('small')
-  note.textContent='Цвет только для визуализации.'+(selected?' В магазине: '+selected.color+'.':'')
+  const [material,palette]=kind==='bed'?['Текстиль',cloth]:['chair','sofa'].includes(kind)?['Обивка',cloth]:
+   kind==='conference'||/пианино|фортепиано|растени|горшке/i.test(item.name)?['Покрытие',enamel]:['Дерево',wood]
+  const original=selected?.hex.toLowerCase()
+  const tools=document.createElement('div')
+  tools.className='finish-tools'
+  tools.innerHTML='<span></span><label><input type="color">Свой</label><button>Исходный</button>'
+  const [caption,custom,reset]=tools.querySelectorAll('span,input,button')
   const row=document.createElement('div')
   row.className='product-swatches'
-  const options=selected?[[`Как в магазине: ${selected.color}`,selected.hex],...palette.filter(([,v])=>v!==selected.hex.toLowerCase())]:palette
-  for(const [name,value] of options){
+  function update(){
+   const current=palette.find(([,value])=>value===hex)
+   caption.textContent=material+' · '+(hex===original?selected?.color||'Исходный':current?.[0]||hex.toUpperCase())
+   custom.value=hex||palette[0][1]
+   reset.disabled=hex===original
+   for(const button of row.children)button.setAttribute('aria-pressed',String(button.value===hex))
+  }
+  function apply(value){
+   item.hex=hex=value
+   update();summary();onColor(hex)
+  }
+  custom.oninput=()=>apply(custom.value)
+  reset.onclick=()=>apply(original)
+  for(const [name,value] of palette){
    const button=document.createElement('button')
    button.title=name
    button.setAttribute('aria-label',name)
-   button.setAttribute('aria-pressed',String(value.toLowerCase()===hex))
+   button.value=value
    button.style.setProperty('--finish',value)
-   button.onclick=()=>{
-    item.hex=hex=value.toLowerCase()
-    for(const child of row.children)child.setAttribute('aria-pressed',String(child===button))
-    summary()
-    onColor(hex)
-   }
+   button.onclick=()=>apply(value)
    row.append(button)
   }
-  body.append(row,note)
+  update()
+  body.append(row,tools)
+  if(selected){
+   const note=document.createElement('small')
+   note.textContent='Цвет на плане для примера. В магазине: '+selected.color+'.'
+   body.append(note)
+  }
  }
  function card(p){
   const row=document.createElement('div')
@@ -79,7 +100,7 @@ export function setupProduct({onColor,onReplace,onClose}){
   const [photo,info,actions]=row.children
   photo.onerror=()=>photo.hidden=true
   photo.src=new URL(p.image,import.meta.url).href
-  info.children[0].textContent=p.name
+  info.children[0].textContent=p===selected?p.name:`Вариант замены: ${p.name}`
   info.children[1].textContent=`${measure(p.size)} · ${p.color}`
   info.children[2].textContent=`${p.shop} · арт. ${p.sku}`
   const [apply,link]=actions.children
@@ -110,7 +131,11 @@ export function setupProduct({onColor,onReplace,onClose}){
   body.replaceChildren()
   body.scrollTop=0
   if(active===color)return finishes()
-  if(active===title&&selected)return body.append(card(selected))
+  if(active===title){
+   if(selected)return body.append(card(selected))
+   body.textContent='Предмет из плана. Модель магазина не выбрана.'
+   return
+  }
   if(failed){
    const retry=document.createElement('button')
    retry.textContent='Повторить'
@@ -147,13 +172,18 @@ export function setupProduct({onColor,onReplace,onClose}){
   if(active!==color||selected)render()
  }
  function show(data,appearance,container){
+  if(container===document.body)container=document.querySelector('main')
   const same=root.parentElement===container&&item?.id===data.id
   item={...data,productId:appearance?.product?.id,hex:isHex(appearance?.hex)?appearance.hex.toLowerCase():undefined}
-  kind=kinds.find(([pattern])=>pattern.test(item.name))?.[1]
+  const special=meetingKind(item.name)
+  kind=special==='officeChair'?'chair':special||kinds.find(([pattern,k])=>pattern.test(item.name)&&(k!=='desk'||/стол/i.test(item.name)))?.[1]
   sync()
   if(!same){
    expand(null)
-   container.insertBefore(root,container.querySelector(':scope > main, :scope > .view-stage'))
+   container.append(root)
+   const chosen=container.querySelector('.chosen')?.getBoundingClientRect()
+   const plan=container.getBoundingClientRect()
+   root.classList.toggle('above',!!chosen&&chosen.top+chosen.height/2>plan.top+plan.height/2)
   }else if(active!==color)render()
   if(kind&&!catalog&&!failed)request()
  }

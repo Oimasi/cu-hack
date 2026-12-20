@@ -1,5 +1,6 @@
 // Local Three.js r187 + OrbitControls and RoundedBoxGeometry; see LICENSE-three.txt.
 import * as T from './three.min.js'
+import {meetingKind} from '../plans.js'
 import { createWalk } from './walk.js'
 
 const cream='#fff8e9', ink='#303b3c', walnut='#815237', clay='#c76e4d', sage='#55867e', brass='#d7a051'
@@ -229,7 +230,31 @@ export function mount3D(container,apartment,plan,{onSelect,onMove,appearances={}
     }
     const b=(...args)=>box(g,...args),r=(...args)=>round(g,...args)
     function feet(h,offset=7){for(const i of [-1,1])for(const j of [-1,1])b(walnut,i*(w/2-offset),h/2,j*(d/2-offset),5,h,5)}
-    if(potted){
+    const special=meetingKind(name)
+    if(special==='conference'){
+      const radius=Math.min(w,d)*.22,top='#fafaf7',long=w>=d
+      b(top,0,74,0,w,radius*4,d,radius).scale.set(1,1/radius,1)
+      for(const i of [-1,1]){
+        b('#adb4b7',long?i*w*.31:0,36,long?0:i*d*.31,long?8:w*.62,72,long?d*.62:8,3)
+      }
+      const length=Math.min(56,Math.max(w,d)*.3),depth=Math.min(12,Math.min(w,d)*.2)
+      b('#586064',0,76.4,0,long?length:depth,1,long?depth:length,.5)
+      b('#c7cdce',0,77,0,long?length*.8:1,.3,long?1:length*.8)
+    }else if(special==='officeChair'){
+      const seat=fabric('#899196'),frame='#41494e'
+      r(frame,0,23,0,3,40)
+      for(let i=0;i<5;i++){
+        const a=i*Math.PI*.4,span=Math.min(w,d)*.42,x=Math.sin(a)*span,z=Math.cos(a)*span
+        b(frame,x/2,7,z/2,4,3,span,1).rotation.y=a
+        r(frame,x,3,z,3,6)
+      }
+      b(seat,0,45,-d*.04,w*.83,9,d*.88,4)
+      b(seat,0,69,d*.4,w*.88,48,d*.14,4).rotation.x=.06
+      for(const s of [-1,1]){
+        b(frame,s*w*.44,54,0,3,21,5,1)
+        b(frame,s*w*.44,65,0,w*.1,4,d*.49,2)
+      }
+    }else if(potted){
       const size=Math.min(w,d),pot=size*.27
       r(clay,0,pot,0,pot,2*pot);r(clay,0,2*pot,0,pot*1.08,pot*.24)
       r('#574331',0,2.1*pot,0,pot*.94,1)
@@ -278,7 +303,7 @@ export function mount3D(container,apartment,plan,{onSelect,onMove,appearances={}
       for(const s of n===1?[1]:[-1,1])b(fabric(s===1?'#f3d9aa':sage),s*(w/2-32),61,1,32,32,14,7).rotation.set(.27,s*.2,s*.21)
     }else if(/стол/i.test(name)){
       feet(74);b(oak,0,75,0,w,5,d,2.4)
-      if(/обед/i.test(name)){
+      if(/обед|кухонный стол/i.test(name)){
         for(const i of [-1,1])for(const j of [-1,1]){
           const x=i*w*.3,z=j*d*.25
           r(cream,x,79,z,14,2);r('#e4dfd4',x,80,z,10,1)
@@ -329,7 +354,7 @@ export function mount3D(container,apartment,plan,{onSelect,onMove,appearances={}
     const finishes=new Map()
     for(const part of g.children){
       const m=part.material
-      const main=m.map===maps.wood||
+      const main=(special==='conference'&&m===material('#fafaf7'))||m.map===maps.wood||
         (m.map===maps.linen&&m!==material(fabric(cream))&&m!==material(fabric('#f3d9aa'))&&
           !(/кресло|диван/i.test(name)&&m===material(fabric(sage))))||
         (piano&&(m===material(ink)||m===material('#151f23')))||(potted&&m===material(clay))||

@@ -52,5 +52,113 @@
     "shop": "Диван.ру", "sku": "333097", "size": [210, 95], "color": "Терракотовый", "hex": "#ad5942",
     "url": "https://www.divan.ru/product/divan-pryamoj-fils-velyur-terrakotovyj",
     "image": "https://cdn.servicecdn.ru/@wmp-core/img/v1/rs:fit:1200:630:1:1:ce:0:0/g:ce:0:0/bg:f5f3f1/q:85/czM6Ly9kaXZhbi9wcm9kdWN0LzU5ODY2MTIucG5n.jpg"
+  },
+  {
+    "id": "divan-385803", "kind": "desk", "name": "Письменный стол Крэнстон",
+    "shop": "Диван.ру", "sku": "385803", "size": [110, 50], "color": "Красный глянец", "hex": "#b63935",
+    "url": "https://www.divan.ru/product/pismennyj-stol-krenston-110x50-krasnyj-glyanets",
+    "image": "https://cdn.servicecdn.ru/@wmp-core/img/v1/rs:fit:1200:630:1:1:ce:0:0/g:ce:0:0/bg:f5f3f1/q:85/czM6Ly9kaXZhbi9wcm9kdWN0LzYyMDA4NzYucG5n.jpg"
+  },
+  {
+    "id": "divan-305217", "kind": "desk", "name": "Письменный стол Флавир",
+    "shop": "Диван.ру", "sku": "305217", "size": [120, 60], "color": "Рогожка Оливковый", "hex": "#888961",
+    "url": "https://www.divan.ru/product/pismennyj-stol-flavir-120x60-rogojka-olivkovyj",
+    "image": "https://cdn.servicecdn.ru/@wmp-core/img/v1/rs:fit:1200:630:1:1:ce:0:0/g:ce:0:0/bg:f5f3f1/q:85/czM6Ly9kaXZhbi9wcm9kdWN0LzU5MTQwMzIucG5n.jpg"
+  },
+  {
+    "id": "divan-356508", "kind": "desk", "name": "Письменный стол Бревор-2",
+    "shop": "Диван.ру", "sku": "356508", "size": [120, 60], "color": "Дуб Барбера / Оливковый", "hex": "#bba375",
+    "url": "https://www.divan.ru/product/pismennyj-stol-brevor-2-120x60-dub-barbera-olivkovyj",
+    "image": "https://cdn.servicecdn.ru/@wmp-core/img/v1/rs:fit:1200:630:1:1:ce:0:0/g:ce:0:0/bg:f5f3f1/q:85/czM6Ly9kaXZhbi9wcm9kdWN0LzYwNjM2NzEucG5n.jpg"
+  },
+  {
+    "id": "divan-394375", "kind": "desk", "name": "Стол Полли",
+    "shop": "Диван.ру", "sku": "394375", "size": [120, 60], "color": "Графитовый", "hex": "#48494b",
+    "url": "https://www.divan.ru/product/stol-polli-120x60-grafitovyj",
+    "image": "https://cdn.servicecdn.ru/@wmp-core/img/v1/rs:fit:1200:630:1:1:ce:0:0/g:ce:0:0/bg:f5f3f1/q:85/czM6Ly9kaXZhbi9wcm9kdWN0LzYzMjA2MjYucG5n.jpg"
+  },
+  {
+    "id": "divan-260876", "kind": "desk", "name": "Письменный стол Маер",
+    "shop": "Диван.ру", "sku": "260876", "size": [120, 60], "color": "Древесный темный", "hex": "#654937",
+    "url": "https://www.divan.ru/product/pismennyj-stol-maer-walnut",
+    "image": "https://cdn.servicecdn.ru/@wmp-core/img/v1/rs:fit:1200:630:1:1:ce:0:0/g:ce:0:0/bg:f5f3f1/q:85/czM6Ly9kaXZhbi9wcm9kdWN0LzUzNjg1MzYucG5n.jpg"
+  },
+  {
+    "id": "divan-395948", "kind": "desk", "name": "Письменный стол Кастил-2",
+    "shop": "Диван.ру", "sku": "395948", "size": [120, 60], "color": "Терракотовый", "hex": "#b86349",
+    "url": "https://www.divan.ru/product/pismennyj-stol-kastil-2-terrakotovyj",
+    "image": "https://cdn.servicecdn.ru/@wmp-core/img/v1/rs:fit:1200:630:1:1:ce:0:0/g:ce:0:0/bg:f5f3f1/q:85/czM6Ly9kaXZhbi9wcm9kdWN0LzYzMjI4MjUucG5n.jpg"
+  },
+  {
+    "id": "divan-308429", "kind": "table", "name": "Кухонный стол Харрел",
+    "shop": "Диван.ру", "sku": "308429", "size": [80, 80], "color": "Оливковый", "hex": "#888961",
+    "url": "https://www.divan.ru/product/kuhonnyj-stol-harrel-80x80-olivkovyj",
+    "image": "https://cdn.servicecdn.ru/@wmp-core/img/v1/rs:fit:1200:630:1:1:ce:0:0/g:ce:0:0/bg:f5f3f1/q:85/czM6Ly9kaXZhbi9wcm9kdWN0LzU5Mzg1MTgucG5n.jpg"
+  },
+  {
+    "id": "divan-299379", "kind": "table", "name": "Кухонный стол Овалис",
+    "shop": "Диван.ру", "sku": "299379", "size": [120, 80], "color": "Кремовый / Натуральный", "hex": "#e1cfb5",
+    "url": "https://www.divan.ru/product/kuhonnyj-stol-ovalis-latte-wood",
+    "image": "https://cdn.servicecdn.ru/@wmp-core/img/v1/rs:fit:1200:630:1:1:ce:0:0/g:ce:0:0/bg:f5f3f1/q:85/czM6Ly9kaXZhbi9wcm9kdWN0LzU4OTU3NDYucG5n.jpg"
+  },
+  {
+    "id": "divan-385836", "kind": "table", "name": "Кухонный стол Рускеала-2",
+    "shop": "Диван.ру", "sku": "385836", "size": [180, 90], "color": "Ясень натуральный", "hex": "#d8b98f",
+    "url": "https://www.divan.ru/product/kuhonnyj-stol-ruskeala-2-180x90-yasen-naturalnyj",
+    "image": "https://cdn.servicecdn.ru/@wmp-core/img/v1/rs:fit:1200:630:1:1:ce:0:0/g:ce:0:0/bg:f5f3f1/q:85/czM6Ly9kaXZhbi9wcm9kdWN0LzYyMzAwMDkucG5n.jpg"
+  },
+  {
+    "id": "divan-386140", "kind": "table", "name": "Кухонный стол Лори-2",
+    "shop": "Диван.ру", "sku": "386140", "size": [120, 120], "color": "Орех", "hex": "#88593e",
+    "url": "https://www.divan.ru/product/kuhonnyj-stol-lori-2-120-orex",
+    "image": "https://cdn.servicecdn.ru/@wmp-core/img/v1/rs:fit:1200:630:1:1:ce:0:0/g:ce:0:0/bg:f5f3f1/q:85/czM6Ly9kaXZhbi9wcm9kdWN0LzYyNTYwNDMucG5n.jpg"
+  },
+  {
+    "id": "divan-381289", "kind": "table", "name": "Кухонный стол Хаймер",
+    "shop": "Диван.ру", "sku": "381289", "size": [120, 120], "color": "Орех", "hex": "#88593e",
+    "url": "https://www.divan.ru/product/kuhonnyj-stol-hajmer-120-oreh",
+    "image": "https://cdn.servicecdn.ru/@wmp-core/img/v1/rs:fit:1200:630:1:1:ce:0:0/g:ce:0:0/bg:f5f3f1/q:85/czM6Ly9kaXZhbi9wcm9kdWN0LzYxNDkyMjAucG5n.jpg"
+  },
+  {
+    "id": "divan-224572", "kind": "table", "name": "Кухонный стол Хилл",
+    "shop": "Диван.ру", "sku": "224572", "size": [120, 120], "color": "Древесный черный", "hex": "#332f2c",
+    "url": "https://www.divan.ru/product/kuhonnyj-stol-hill-2-black",
+    "image": "https://cdn.servicecdn.ru/@wmp-core/img/v1/rs:fit:1200:630:1:1:ce:0:0/g:ce:0:0/bg:f5f3f1/q:85/czM6Ly9kaXZhbi9wcm9kdWN0LzQ4Nzg0NDAucG5n.jpg"
+  },
+  {
+    "id": "divan-260879", "kind": "table", "name": "Кухонный стол Лоис",
+    "shop": "Диван.ру", "sku": "260879", "size": [200, 90], "color": "Древесный натуральный", "hex": "#cfa577",
+    "url": "https://www.divan.ru/product/kuhonnyj-stol-lois-wood",
+    "image": "https://cdn.servicecdn.ru/@wmp-core/img/v1/rs:fit:1200:630:1:1:ce:0:0/g:ce:0:0/bg:f5f3f1/q:85/czM6Ly9kaXZhbi9wcm9kdWN0LzUzODQ2MDMucG5n.jpg"
+  },
+  {
+    "id": "divan-329454", "kind": "shelf", "name": "Стеллаж Изи",
+    "shop": "Диван.ру", "sku": "329454", "size": [90, 40], "color": "Желтый / Розовый", "hex": "#e5bc68",
+    "url": "https://www.divan.ru/product/stellaj-izi-90x152-jeltyj-rozovyj",
+    "image": "https://cdn.servicecdn.ru/@wmp-core/img/v1/rs:fit:1200:630:1:1:ce:0:0/g:ce:0:0/bg:f5f3f1/q:85/czM6Ly9kaXZhbi9wcm9kdWN0LzU5NjY4NjEucG5n.jpg"
+  },
+  {
+    "id": "divan-352462", "kind": "shelf", "name": "Стеллаж Энзо",
+    "shop": "Диван.ру", "sku": "352462", "size": [50, 30], "color": "Светло-бежевый", "hex": "#e0d5be",
+    "url": "https://www.divan.ru/product/stellaj-enzo-50x190-svetlo-bejevyj",
+    "image": "https://cdn.servicecdn.ru/@wmp-core/img/v1/rs:fit:1200:630:1:1:ce:0:0/g:ce:0:0/bg:f5f3f1/q:85/czM6Ly9kaXZhbi9wcm9kdWN0LzYxMzIzNzAucG5n.jpg"
+  },
+  {
+    "id": "divan-329463", "kind": "shelf", "name": "Стеллаж Изи",
+    "shop": "Диван.ру", "sku": "329463", "size": [90, 40], "color": "Оливковый / Оранжевый", "hex": "#898956",
+    "url": "https://www.divan.ru/product/stellaj-izi-90x152-olivkovyj-oranjevyj",
+    "image": "https://cdn.servicecdn.ru/@wmp-core/img/v1/rs:fit:1200:630:1:1:ce:0:0/g:ce:0:0/bg:f5f3f1/q:85/czM6Ly9kaXZhbi9wcm9kdWN0LzU5NjY4OTUucG5n.jpg"
+  },
+  {
+    "id": "divan-169745", "kind": "wardrobe", "name": "Шкаф-купе Тебар 3-200x240 без зеркал",
+    "shop": "Диван.ру", "sku": "169745", "size": [200, 60], "color": "Латте", "hex": "#c6af98",
+    "url": "https://www.divan.ru/product/shkaf-kupe-tebar-3-200-240-velyur-bez-zerkal",
+    "image": "https://cdn.servicecdn.ru/@wmp-core/img/v1/rs:fit:1200:630:1:1:ce:0:0/g:ce:0:0/bg:f5f3f1/q:85/czM6Ly9kaXZhbi9wcm9kdWN0LzQ0MDA1MDEucG5n.jpg"
+  },
+  {
+    "id": "divan-292736", "kind": "wardrobe", "name": "Шкаф-купе Тебар 3-180x230 1 зеркало",
+    "shop": "Диван.ру", "sku": "292736", "size": [180, 60], "color": "Дуб Барбера", "hex": "#bd9873",
+    "url": "https://www.divan.ru/product/shkaf-kupe-tebar-3-180-230-oak-1-zerkalo",
+    "image": "https://cdn.servicecdn.ru/@wmp-core/img/v1/rs:fit:1200:630:1:1:ce:0:0/g:ce:0:0/bg:f5f3f1/q:85/czM6Ly9kaXZhbi9wcm9kdWN0LzU3NjM0OTAucG5n.jpg"
   }
 ]

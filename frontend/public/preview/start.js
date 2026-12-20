@@ -1,4 +1,5 @@
 import {plan,metres} from './plans.js'
+import {mountQuestions} from './questions.js'
 
 const icons={
  upload:'M4 15v5h16v-5M12 15V3m-6 6 6-6 6 6',
@@ -65,15 +66,17 @@ export function mountStart({onFile,onDemo,onCreate}){
    <div class="work">
     <h1 id="start-title" tabindex="-1" autofocus>Планировка <br>квартиры</h1>
     <p>Сравните два варианта расстановки мебели: с&nbsp;перепланировкой и&nbsp;без неё.</p>
-    <div class="actions"><button class="primary" id="upload">${icon('upload')}Загрузить JSON</button><button id="demo">Попробовать пример ${icon('arrow')}</button></div>
-    <input id="json" type="file" accept=".json,application/json" hidden>
-    <div class="divider">Или создайте план без файла</div>
     <div class="tabs" role="group" aria-label="Способ создания плана">
      <button data-mode="text" aria-pressed="true">${icon('pen')}Описание</button><button data-mode="room" aria-pressed="false">${icon('room')}Размеры</button><button data-mode="items" aria-pressed="false">${icon('chair')}Мебель</button>
     </div>
     <form>
      <div class="prompt"><label for="text">Опишите квартиру и пожелания</label>
       <textarea id="text" rows="3" maxlength="4000" placeholder="Студия 6 × 4 м, вход снизу, окно сверху. Хочу стол у окна и отдельную зону для сна."></textarea>
+      <div id="dictation" hidden>
+       <div class="mic-line"><span>${icon('mic')}</span><strong role="status"></strong><time>00:00</time></div>
+       <div id="heard" tabindex="0" aria-label="Расшифровка"></div>
+       <div class="mic-actions"><button type="button" id="discard">Отмена</button><button type="button" id="pause"></button><button type="button" class="primary" id="finish">Закончить</button></div>
+      </div>
       <div id="photos" role="group" aria-label="Прикреплённые фото"></div>
       <div class="tools"><button type="button" id="attach">${icon('photo')}<span>Фото или план</span><kbd>${/Mac/.test(navigator.platform)?"⌘V":"Ctrl+V"}</kbd></button><button type="button" id="voice" aria-label="Надиктовать описание" title="Надиктовать описание" ${Recognition?'':'hidden'}>${icon('mic')}Голос</button>
        <input type="file" id="image" multiple accept="image/jpeg,image/png,image/webp" hidden></div>
@@ -86,6 +89,9 @@ export function mountStart({onFile,onDemo,onCreate}){
      <small id="privacy" hidden>Для распознавания отправим описание и прикреплённые фото в DSLab. Не указывайте личные данные.</small>
      <div id="issue" role="alert"></div><button class="primary" id="submit">Рассчитать варианты ${icon('arrow')}</button>
     </form>
+    <div class="divider">Или откройте готовый план</div>
+    <div class="actions"><button id="upload">${icon('upload')}Загрузить JSON</button><button id="demo">Попробовать пример ${icon('arrow')}</button></div>
+    <input id="json" type="file" accept=".json,application/json" hidden>
    </div>
   </div>
   <div class="board">
@@ -264,14 +270,88 @@ export function mountStart({onFile,onDemo,onCreate}){
   e.preventDefault()
   addPhotos([...e.dataTransfer.files])
  }
+ const panel=$('#dictation'), heard=$('#heard'), pause=$('#pause'), finish=$('#finish'), discard=$('#discard')
  voice.onclick=()=>{
-  if(speech){speech.stop();return}
-  error.textContent='';speech=new Recognition();speech.lang='ru-RU'
-  speech.onresult=e=>{text.value=(text.value+' '+e.results[0][0].transcript).trim().slice(0,4000)}
-  speech.onerror=e=>{if(e.error!=='aborted')error.textContent='Не удалось распознать речь. Проверьте доступ к микрофону или введите текст.'}
-  speech.onend=()=>{speech=null;voice.innerHTML=icon('mic')+'Голос';voice.setAttribute('aria-label','Надиктовать описание');refresh()}
-  voice.textContent='Стоп';voice.setAttribute('aria-label','Остановить запись');refresh()
-  try{speech.start()}catch{speech.onerror({});speech.onend()}
+  if(speech||sending)return
+  let active, transcript='', elapsed=0, started, timer, timeout, finishing=false
+  function display(open){
+   panel.hidden=!open
+   text.hidden=$('label[for=text]').hidden=$('.tools').hidden=submit.hidden=open
+   refresh()
+  }
+  function tick(){
+   const seconds=Math.floor((elapsed+(started==null?0:performance.now()-started))/1000)
+   $('time').textContent=[Math.floor(seconds/60),seconds%60].map(n=>String(n).padStart(2,'0')).join(':')
+  }
+  function freeze(){
+   clearInterval(timer);clearTimeout(timeout)
+   if(started!=null)elapsed+=performance.now()-started
+   started=null;tick()
+  }
+  function state(name,label){
+   panel.dataset.state=name
+   $('.mic-line strong').textContent=label
+   pause.hidden=name==='access'||name==='stopping'
+   pause.textContent=name==='live'?'Пауза':name==='error'?'Повторить':'Продолжить'
+   finish.disabled=pause.hidden
+  }
+  function close(save){
+   freeze()
+   const old=active;active=null;speech=null
+   old?.abort()
+   if(save&&transcript){
+    const value=text.value+(/\S$/.test(text.value)?' ':'')+transcript
+    text.value=value.slice(0,text.maxLength)
+    if(value.length>text.maxLength)error.textContent='Добавлена только часть записи: лимит 4000 символов.'
+   }
+   display(false)
+  }
+  function edit(){close(true);text.focus();text.setSelectionRange(text.value.length,text.value.length)}
+  function settle(message){
+   freeze();active=null
+   if(finishing){edit();return}
+   state(message?'error':'paused',message||'Пауза')
+   heard.textContent=transcript||'Речь пока не распознана.'
+  }
+  function listen(){
+   state('access','Жду доступа к микрофону')
+   heard.textContent=transcript||'Разрешите доступ, если браузер спросит.'
+   const previous=transcript
+   try{
+    const rec=active=new Recognition()
+    rec.lang='ru-RU';rec.continuous=true;rec.interimResults=true
+    rec.onstart=()=>{
+     if(active!==rec)return
+     started=performance.now();timer=setInterval(tick,250)
+     state('live','Слушаю')
+     heard.textContent=transcript||'Говорите — здесь появится текст.'
+    }
+    rec.onresult=e=>{
+     if(active!==rec)return
+     transcript=[previous,...Array.from(e.results,r=>r[0].transcript.trim())].filter(Boolean).join(' ')
+     heard.textContent=transcript;heard.scrollTop=heard.scrollHeight
+    }
+    rec.onend=()=>{if(active===rec)settle()}
+    rec.onerror=e=>{
+     if(active!==rec)return
+     if(e.error==='no-speech'){settle();return}
+     settle(['not-allowed','service-not-allowed'].includes(e.error)?'Нет доступа к микрофону':'Ошибка распознавания')
+    }
+    rec.start()
+   }catch{settle('Не удалось включить микрофон')}
+  }
+  function stop(done){
+   finishing=done
+   freeze();state('stopping','Завершаю запись…')
+   const rec=active
+   timeout=setTimeout(()=>{settle();rec.abort()},2000)
+   try{rec.stop()}catch{settle();rec.abort()}
+  }
+  speech={abort:()=>close(false)}
+  discard.onclick=()=>{close(false);text.focus()}
+  pause.onclick=()=>active?stop(false):listen()
+  finish.onclick=()=>active?stop(true):edit()
+  error.textContent='';display(true);tick();listen();discard.focus()
  }
  async function run(action){
   if(sending)return
@@ -282,6 +362,7 @@ export function mountStart({onFile,onDemo,onCreate}){
  $('#upload').onclick=()=>$('#json').click()
  $('#json').onchange=e=>{const file=e.target.files[0];e.target.value='';if(file)run(()=>onFile(file))}
  $('#demo').onclick=()=>run(onDemo)
+ const clarify=mountQuestions($,body=>run(()=>onCreate('interpret',body)))
  $('form').onsubmit=e=>{
   e.preventDefault()
   if(mode==='text'){
@@ -290,7 +371,7 @@ export function mountStart({onFile,onDemo,onCreate}){
    if(resizing||speech)return
    run(async()=>{
     const image=await photoSheet(photos)
-    return onCreate('interpret',{...(value&&{text:value}),...(image&&{image})})
+    clarify({...(value&&{text:value}),...(image&&{image})})
    })
   }else if(mode==='room')run(()=>onCreate('solve',room()))
   else run(()=>onCreate('generate',{furniture:choices()}))

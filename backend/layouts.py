@@ -149,7 +149,7 @@ def _splits(boundary, walls, openings):
                 yield line
 
 
-def _doors(line, boundary, walls, entry, old_door):
+def _doors(line, boundary, walls, entry, old_door, hall=False):
     axis = int(line[0] == line[2])
     other = 1 - axis
     start, end, fixed = line[axis], line[axis + 2], line[other]
@@ -163,6 +163,9 @@ def _doors(line, boundary, walls, entry, old_door):
         # Favor approaches near the entry; keep several substantially different door positions.
         entry_at = (entry[axis] + entry[axis + 2]) / 2
         preferred = min(max(entry_at, start + .33 * (end - start)), start + .67 * (end - start))
+        if hall:
+            # Offset the door toward a side wall, leaving a door-width return.
+            preferred = start + 1.5 * width
         accepted = []
         starts = sorted(range(lo, hi + 1, 10), key=lambda at: abs(at + width / 2 - preferred))
         for at in starts:
@@ -196,6 +199,11 @@ def proposals(apartment: dict) -> Iterator[dict]:
     walls = tuple(apartment["walls"])
     removable = tuple(w for w in walls if not w["load_bearing"])
     candidates = []
+    # In a studio, try a coat closet and an aisle before the windowed living space.
+    hall_depth = 0
+    if not walls and len(boundary) == 4 and any(_role(f) == 'bed' for f in apartment['furniture']):
+        hall_depth = max((min(f['size']) + 80 for f in apartment['furniture']
+                          if _role(f) == 'wardrobe'), default=0)
 
     def rank(removed, remaining, line=None, old_door=None):
         lines = tuple(w["line"] for w in remaining)
@@ -203,7 +211,12 @@ def proposals(apartment: dict) -> Iterator[dict]:
         score = _quality(rooms, apartment["furniture"], apartment["wishes"])
         if score is None:
             return
-        doors = tuple(_doors(line, boundary, lines, entry, old_door)) if line else (None,)
+        normal = int(entry[1] == entry[3])
+        hall = (hall_depth and line and line[normal] == line[normal+2]
+                and abs(line[normal]-entry[normal]) == hall_depth)
+        if hall:
+            score += 10
+        doors = tuple(_doors(line, boundary, lines, entry, old_door, hall)) if line else (None,)
         if doors:
             cost = len(removed) + bool(line) - bool(old_door)
             if line:
@@ -265,7 +278,7 @@ def proposals(apartment: dict) -> Iterator[dict]:
                     continue
                 near = hall + 20 if far > edge else hall - 110
                 yield {'remove': [], 'add': [
-                    {'line': list(cross), 'door': list(_on_axis(axis, hall, middle-120, middle-30))},
+                    {'line': list(cross), 'door': list(_on_axis(axis, hall, middle-180, middle-90))},
                     {'line': list(divider), 'door': list(_on_axis(1-axis, middle, near, near+90))}]}
     for candidate in distinct[:3]:
         if len(candidate[3]) > 1:

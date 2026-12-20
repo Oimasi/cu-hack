@@ -353,7 +353,7 @@ class _Floor:
                         if role in ('bed', 'sofa'):
                             for a, b, u, v in self.doors:
                                 gap = max(a - x - w, x - u, b - y - h, y - v, 0)
-                                contact -= max(0, 9 - gap) * (22 if role == 'bed' else 5)
+                                contact -= max(0, 9 - gap) * (30 if role == 'bed' else 5)
                         if role == 'wardrobe':
                             backs = touches[:2] if angle else touches[2:]
                             if (backs[0] | backs[1]) & bit:
@@ -421,7 +421,7 @@ def place(apartment: dict, variant: str, changes: dict, deadline: float, validat
     privacy = [0]
     for cells in floor.rooms:
         doors = sum(bool(cells & (gate | (gate << shift))) for gate, shift in floor.gates)
-        privacy.append(-180 * bool(cells & floor.entry) - 180 * max(0, doors - 1)
+        privacy.append(-320 * bool(cells & floor.entry) - 180 * max(0, doors - 1)
                        - 90 * (not cells & floor.daylight) - 45 * (cells.bit_count() < 800))
 
     def snapshot(state):
@@ -434,7 +434,12 @@ def place(apartment: dict, variant: str, changes: dict, deadline: float, validat
     # A corridor-width room cannot comfortably serve as a furnished living area.
     cramped = sum(not _shift_intersection(_shift_intersection(room, 15, 1), 15, floor.pitch)
                   for room in floor.rooms)
-    initial = (0, 0, -180 * len(floor.rooms) - 80 * cramped, floor.squares.bit_count())
+    # Reserve swing space between new openings and all preceding doors, including the entry.
+    conflict = sum(max(0, 9 - max(a-u, x-c, b-v, y-d))
+                   for i, (x, y, u, v) in enumerate(floor.doors)
+                   if i >= len(floor.doors) - len(changes.get('add', ()))
+                   for a, b, c, d in floor.doors[:i])
+    initial = (0, 0, -180 * len(floor.rooms) - 80 * cramped - 60 * conflict, floor.squares.bit_count())
     beam = [_State(initial, (), 0, floor.squares, 0, 0, ())]
     best = None
     best_rank = (-1,)
@@ -464,7 +469,7 @@ def place(apartment: dict, variant: str, changes: dict, deadline: float, validat
 
         item = items[depth]
         role = roles[depth]
-        key = tuple(item["size"]), item["id"] in near, role
+        key = tuple(item["size"]), item["id"] in near or role == 'desk', role
         if key not in pools:
             pools[key] = tuple(floor.candidates(*key, deadline))
         candidates = pools[key]
@@ -543,6 +548,9 @@ def place(apartment: dict, variant: str, changes: dict, deadline: float, validat
                     comfort[room] += 20
                 if role == 'wardrobe' and 'wardrobe' in here:
                     comfort[room] -= 55
+                if (role == 'wardrobe' and not apartment['walls'] and floor.rooms[room-1] & floor.entry
+                        and not floor.rooms[room-1] & floor.daylight):
+                    comfort[room] += 140
                 if (role == 'wardrobe' and 'bed' in here) or (role == 'bed' and 'wardrobe' in here):
                     comfort[room] += 140
                 if (role == 'sofa' and 'bed' in here) or (role == 'bed' and 'sofa' in here):
@@ -568,6 +576,8 @@ def place(apartment: dict, variant: str, changes: dict, deadline: float, validat
                 if c.sight and any(not ray & state.occupied for ray in c.sight):
                     light += weight
                 quality = comfort[c.room] + c.contact
+                if role == 'desk' and not weight and any(not ray & state.occupied for ray in c.sight):
+                    quality += 90
                 if clearance & c.occupied:
                     quality -= 155
                 if c.clearance & state.occupied:

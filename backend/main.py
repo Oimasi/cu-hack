@@ -7,7 +7,7 @@ from pydantic import BaseModel
 
 from coordination import router as coordination_router
 from geometry import validate
-from interpret import Description, Interpretation, extract_with_warnings
+from interpret import Clarification, Description, Interpretation, clarify, extract_with_warnings
 from models import Apartment, Check, Generated, Report, Selection, Solution
 from planning import generate_apartment, solve_apartment
 from streaming import stream
@@ -52,6 +52,12 @@ def check(request: Check) -> Report:
     return Report(**validate(request.apartment.model_dump(), request.variant, request.plan.model_dump()))
 
 
+@app.post('/api/clarify')
+def clarify_plan(source: Description) -> Clarification:
+    """Один раз уточнить недостающие данные перед построением плана."""
+    return clarify(source)
+
+
 @app.post('/api/interpret', responses={status: {'description': description} for status, description in
           [(429, 'Лимит запросов'), (502, 'Ошибка модели'), (503, 'Нет ключа'), (504, 'Таймаут')]})
 def interpret(source: Description) -> Interpretation:
@@ -62,7 +68,9 @@ def interpret(source: Description) -> Interpretation:
 def interpret_and_solve(source, emit=None):
     result = extract_with_warnings(source)
     apartment = result.apartment
-    return Interpretation(apartment=apartment, **solve_apartment(apartment, emit), warnings=[
+    solution = solve_apartment(apartment, emit, photo=result.placements if source.image else None,
+                               warnings=result.warnings)
+    return Interpretation(apartment=apartment, **solution, warnings=[
         *result.warnings,
         'Это черновик. Проверьте габариты, расположение проёмов и несущие стены по обмерам.'
     ])

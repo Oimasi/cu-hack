@@ -1,10 +1,22 @@
 .product-bar{
  --surface:#fff;--wash:#edf5ef;--muted:#54685f;
- flex:none;width:min(560px,100% - 16px);margin:7px auto;
+ position:absolute;z-index:3;left:8px;bottom:8px;width:min(420px,100% - 16px);
  color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:16px;
  box-shadow:0 4px 16px #163c3114;font:14px/1.35 'Segoe UI',sans-serif;
 }
-body>.product-bar{position:sticky;top:max(6px,env(safe-area-inset-top));z-index:3}
+main{position:relative}
+main:has(article[data-v=base] .chosen)>.product-bar{left:auto;right:8px}
+main>.product-bar{max-width:calc(50% - 12px)}
+#apartment3d>.product-bar{left:var(--edge);bottom:calc(64px + env(safe-area-inset-bottom))}
+@media(max-width:900px){
+ #apartment3d>.product-bar{bottom:calc(110px + env(safe-area-inset-bottom));width:min(420px,100% - 2 * var(--edge))}
+ #apartment3d .product-body{max-height:min(28dvh,calc(50dvh - 116px))}
+}
+@media(max-width:760px){
+ main>.product-bar{max-width:none;inset-inline:8px;margin:auto}
+ main>.product-bar.above{top:8px;bottom:auto}
+ main .product-body{max-height:min(24dvh,180px)}
+}
 .product-line,.product-swatches{display:flex;align-items:center;gap:4px;padding:5px}
 .product-line button{flex:none;padding:6px 12px;min-height:42px;border:1px solid transparent;border-radius:11px;color:var(--pine)}
 .product-line .product-title{flex:1;text-align:left;min-width:0;color:var(--ink);padding-block:3px}
@@ -20,8 +32,12 @@ body>.product-bar{position:sticky;top:max(6px,env(safe-area-inset-top));z-index:
 .product-fold>div{min-height:0;overflow:clip}
 .product-bar.expanded .product-fold{grid-template-rows:1fr;visibility:visible;transition:grid-template-rows .18s ease-out}
 .product-body{max-height:min(310px,33dvh);overflow:auto;overscroll-behavior:contain;border-top:1px solid var(--line);padding:10px 14px;scrollbar-width:thin}
-.product-swatches{padding:0 0 8px;gap:0;justify-content:space-between;flex-wrap:wrap}
-.product-swatches button{width:44px;height:44px;display:grid;place-items:center;background:transparent;padding:0;border:0;border-radius:50%}
+.finish-tools{display:flex;align-items:center;gap:4px;font-size:13px}
+.finish-tools span{flex:1;min-width:0;overflow-wrap:anywhere;color:var(--muted)}
+.finish-tools label,.finish-tools button{display:flex;align-items:center;gap:5px;border:0;background:var(--wash);color:var(--pine);border-radius:9px;font:600 13px 'Segoe UI',sans-serif;min-height:36px;padding:4px 8px;cursor:pointer}
+.finish-tools input{cursor:pointer;width:22px;height:24px;padding:0;border:0;background:none}
+.product-swatches{padding:0 0 5px;gap:0}
+.product-swatches button{width:12.5%;height:44px;display:grid;place-items:center;background:transparent;padding:0;border:0;border-radius:50%}
 .product-swatches button::before{width:32px;height:32px;margin:0;transition:transform .15s}
 .product-swatches button[aria-pressed=true]::before{transform:scale(.88);outline:2px solid var(--pine);outline-offset:3px}
 .product-card{display:grid;grid-template-columns:84px minmax(0,1fr) auto;align-items:center;gap:6px 12px}
@@ -41,9 +57,9 @@ body>.product-bar{position:sticky;top:max(6px,env(safe-area-inset-top));z-index:
  .product-card{grid-template-columns:68px minmax(0,1fr);column-gap:9px}
  .product-card img{height:68px}
  .product-card>div:last-of-type{grid-column:1/-1;grid-template-columns:1fr 1fr;align-items:center}
- .product-swatches button{width:11%;height:38px}
+ .product-swatches button{height:38px}
  .product-swatches button::before{width:min(6.6vw,29px);height:min(6.6vw,29px)}
 }
 @media(max-width:380px){.product-line .product-color{font-size:0;width:38px}.product-color::before{margin:0;width:19px;height:19px}}
-@media(max-height:520px){dialog .product-body{max-height:calc(100dvh - 275px);min-height:56px}dialog .product-bar{margin-block:2px}}
+@media(max-height:520px){#apartment3d .product-body{max-height:calc(100dvh - 265px);min-height:56px}#apartment3d>.product-bar{width:min(395px,60%);bottom:62px}}
 @media(prefers-reduced-motion:reduce){.product-fold,.product-bar.expanded .product-fold,.product-swatches button::before{transition:none}}

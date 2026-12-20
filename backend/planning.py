@@ -6,6 +6,8 @@ from dense import recover
 from facing import orient
 from geometry import validate
 from layouts import proposals
+from meeting import arrange_group
+from photo import preserve
 from models import Apartment, Selection
 from solver import place
 
@@ -36,6 +38,7 @@ def best_plan(apt: dict, variant: str, emit=None):
     complete = 0
     started = monotonic()
     reason = 'Не найден вариант перепланировки с доступными проходами.'
+    grouped = False
     for changes in ([{}] if base else proposals(apt)):
         if monotonic() >= deadline:
             break
@@ -44,6 +47,15 @@ def best_plan(apt: dict, variant: str, emit=None):
             if base:
                 reason = empty['violations'][0]['message']
             continue
+        group = arrange_group(apt, variant, changes, min(deadline, monotonic() + 0.12))
+        if group:
+            checked = validate(apt, variant, group)
+            rank = sum(w['met'] for w in checked['wishes']), len(group['items']), float('inf')
+            if best is None or rank > best[0]:
+                best = rank, group, checked
+                grouped = True
+            if rank[0] == len(apt['wishes']):
+                break
         scores = []
         # A first feasible layout matters more than trying more partitions on a busy CPU.
         attempt = deadline if base else min(deadline, monotonic() + (1.8 if best is None else 0.9))
@@ -68,16 +80,17 @@ def best_plan(apt: dict, variant: str, emit=None):
             if emit and best is not None:
                 emit({'type': 'preview', 'variant': variant, 'plan': plan})
             best = score, plan, report
+            grouped = False
         if score[:2] == (len(apt['wishes']), len(apt['furniture'])):
             complete += 1
         if complete >= 6 or (complete and monotonic() - started > 2.5):
             break
     if not best:
         return {'reason': reason[:500]}, None
-    return orient(apt, best[1]), best[2]
+    return (best[1] if grouped else orient(apt, best[1])), best[2]
 
 
-def solve_apartment(apartment: Apartment, emit=None) -> dict:
+def solve_apartment(apartment: Apartment, emit=None, *, photo=None, warnings=None) -> dict:
     apt = apartment.model_dump()
     if emit:
         emit({'type': 'apartment', 'apartment': apt})
@@ -86,7 +99,12 @@ def solve_apartment(apartment: Apartment, emit=None) -> dict:
     for variant in ('base', 'remodel'):
         if emit:
             emit({'type': 'search', 'variant': variant})
-        result[variant], reports[variant] = best_plan(apt, variant, emit)
+        reconstruct = variant == 'base' and photo is not None
+        result[variant], reports[variant] = best_plan(apt, variant, None if reconstruct else emit)
+        if reconstruct:
+            notes = preserve(apt, photo, {'result': result, 'reports': reports})
+            if warnings is not None:
+                warnings.extend(notes)
         if emit:
             emit({'type': 'variant', 'variant': variant, 'plan': result[variant], 'report': reports[variant]})
     return {'result': result, 'reports': reports}
