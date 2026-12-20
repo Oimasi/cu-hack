@@ -28,6 +28,32 @@ async function shrink(file){
  }finally{image.close()}
 }
 
+const photoLimit=4
+
+// /interpret accepts one image. Fit each photo into a separate cell without cropping.
+async function photoSheet(photos){
+ if(photos.length<2)return photos[0]
+ const images=await Promise.all(photos.map(async src=>{
+  const img=new Image()
+  img.src=src
+  await img.decode()
+  return img
+ }))
+ const vertical=images.length===2&&images.every(img=>img.width>img.height)
+ const cols=vertical?1:2, rows=Math.ceil(images.length/cols)
+ const canvas=document.createElement('canvas'), ctx=canvas.getContext('2d')
+ canvas.width=cols*1000;canvas.height=rows*1000
+ ctx.fillStyle='#e3e9e6';ctx.fillRect(0,0,canvas.width,canvas.height)
+ images.forEach((img,i)=>{
+  const scale=Math.min(984/img.width,984/img.height)
+  const w=img.width*scale,h=img.height*scale
+  ctx.drawImage(img,i%cols*1000+(1000-w)/2,Math.floor(i/cols)*1000+(1000-h)/2,w,h)
+ })
+ const blob=await new Promise(resolve=>canvas.toBlob(resolve))
+ if(!blob)throw Error('Не удалось объединить фото. Попробуйте выбрать меньше снимков.')
+ return shrink(blob)
+}
+
 export function mountStart({onFile,onDemo,onCreate}){
  const host=document.createElement('div'), root=host.attachShadow({mode:'open'})
  const $=selector=>root.querySelector(selector), all=selector=>[...root.querySelectorAll(selector)]
@@ -48,15 +74,16 @@ export function mountStart({onFile,onDemo,onCreate}){
     <form>
      <div class="prompt"><label for="text">Опишите квартиру и пожелания</label>
       <textarea id="text" rows="3" maxlength="4000" placeholder="Студия 6 × 4 м, вход снизу, окно сверху. Хочу стол у окна и отдельную зону для сна."></textarea>
-      <div class="tools"><button type="button" id="attach">${icon('photo')}Фото или план</button><button type="button" id="voice" aria-label="Надиктовать описание" title="Надиктовать описание" ${Recognition?'':'hidden'}>${icon('mic')}Голос</button>
-       <input type="file" id="image" accept="image/jpeg,image/png,image/webp" hidden></div>
+      <div id="photos" role="group" aria-label="Прикреплённые фото"></div>
+      <div class="tools"><button type="button" id="attach">${icon('photo')}<span>Фото или план</span><kbd>${/Mac/.test(navigator.platform)?"⌘V":"Ctrl+V"}</kbd></button><button type="button" id="voice" aria-label="Надиктовать описание" title="Надиктовать описание" ${Recognition?'':'hidden'}>${icon('mic')}Голос</button>
+       <input type="file" id="image" multiple accept="image/jpeg,image/png,image/webp" hidden></div>
      </div>
      <div class="custom" hidden>
       <div class="dimensions">${['Ширина, м','Длина, м'].map((name,i)=>`<label>${name}<input required inputmode="decimal" pattern="([2-9]([,.][0-9]0?)?|10([,.]00?)?)" title="От 2 до 10 м с шагом 0,1 м" value="${i?'4,50':'6,00'}"></label>`).join('')}</div>
       <small id="explain"></small>
       <div class="list">${catalog.map(([name,w,h,n])=>`<div><span>${name}<small>${w} × ${h} см</small></span><button type="button" aria-label="Убрать: ${name}">−</button><output>${n}</output><button type="button" aria-label="Добавить: ${name}">+</button></div>`).join('')}</div>
      </div>
-     <small id="privacy" hidden>Для распознавания отправим описание и прикреплённое фото в DSLab. Не указывайте личные данные.</small>
+     <small id="privacy" hidden>Для распознавания отправим описание и прикреплённые фото в DSLab. Не указывайте личные данные.</small>
      <div id="issue" role="alert"></div><button class="primary" id="submit">Рассчитать варианты ${icon('arrow')}</button>
     </form>
    </div>
@@ -69,7 +96,7 @@ export function mountStart({onFile,onDemo,onCreate}){
  </div></dialog>`
  document.body.append(host)
  const dialog=$('dialog'), drawing=$('.drawing'), dims=all('.dimensions input'), error=$('#issue'), text=$('#text'), submit=$('#submit')
- let mode='text', sample, result, after=false, image='', speech, resizing=false, sending=false
+ let mode='text', sample, result, after=false, photos=[], speech, resizing=false, sending=false
  const counts=all('output')
  function choices(){return counts.flatMap((out,i)=>{
   const [name,w,h]=catalog[i], count=Number(out.value)
@@ -136,8 +163,11 @@ export function mountStart({onFile,onDemo,onCreate}){
  function refresh(){
   const total=counts.reduce((sum,o)=>sum+Number(o.value),0)
   counts.forEach(out=>{out.previousElementSibling.disabled=out.value==='0';out.nextElementSibling.disabled=total>=14})
+  $('#attach').disabled=sending||photos.length>=photoLimit
+  $('#attach span').textContent=photos.length?`Фото · ${photos.length} из ${photoLimit}`:'Фото или план'
+  all('.remove-photo').forEach(button=>button.disabled=sending)
   submit.disabled=sending||(mode==='text'?resizing||!!speech:!total)
-  $('#privacy').hidden=mode!=='text'||(!image&&!text.value.trim())
+  $('#privacy').hidden=mode!=='text'||(!photos.length&&!text.value.trim())
   $('#explain').textContent=(mode==='room'?'Вход снизу, окно сверху.':'Размер комнаты подберём по мебели.')+` Выбрано: ${total} из 14.`
  }
  counts.forEach(o=>{
@@ -155,14 +185,84 @@ export function mountStart({onFile,onDemo,onCreate}){
  text.oninput=refresh
  refresh()
  const attach=$('#attach'), voice=$('#voice')
- attach.onclick=()=>{
-  if(image){image='';attach.innerHTML=icon('photo')+'Фото или план';refresh()}else $('#image').click()
+ const gallery=$('#photos'), picker=$('#image'), prompt=$('.prompt')
+ const viewer=document.createElement('dialog')
+ viewer.className='viewer'
+ viewer.setAttribute('aria-label','Просмотр фото')
+ viewer.innerHTML='<img alt=""><button type="button" aria-label="Закрыть фото">×</button>'
+ root.append(viewer)
+ viewer.onclick=()=>viewer.close()
+ viewer.onclose=()=>viewer.querySelector('img').removeAttribute('src')
+ function renderPhotos(){
+  gallery.replaceChildren(...photos.map((src,i)=>{
+   const tile=document.createElement('div')
+   tile.innerHTML=`<button type="button" aria-label="Увеличить фото ${i+1}"><img alt=""></button>
+    <button class="remove-photo" type="button" aria-label="Удалить фото ${i+1}">×</button>`
+   tile.querySelector('img').src=src
+   tile.firstElementChild.onclick=()=>{
+    viewer.querySelector('img').src=src
+    viewer.showModal()
+   }
+   tile.lastElementChild.onclick=()=>{
+    photos.splice(i,1)
+    error.textContent=''
+    renderPhotos()
+    ;(all('.remove-photo')[Math.min(i,photos.length-1)]||attach).focus()
+   }
+   return tile
+  }))
+  refresh()
  }
- $('#image').onchange=async e=>{
-  const file=e.target.files[0];if(!file)return
-  e.target.value='';error.textContent='';resizing=true;attach.disabled=true;refresh()
-  try{image=await shrink(file);attach.innerHTML=icon('photo')+'Убрать фото ×'}catch(err){error.textContent=err.message}
-  finally{resizing=false;attach.disabled=false;refresh()}
+ const queue=[]
+ async function addPhotos(files){
+  if(sending||!files.length)return
+  if(!resizing)error.textContent=''
+  for(const file of files){
+   if(photos.length+queue.length>=photoLimit){
+    error.textContent='Можно добавить до четырёх фото.'
+    break
+   }
+   queue.push(file)
+  }
+  if(resizing)return
+  resizing=true
+  refresh()
+  while(queue.length){
+   try{
+    const src=await shrink(queue[0])
+    if(photos.includes(src))error.textContent='Это фото уже добавлено.'
+    else{photos.push(src);renderPhotos()}
+   }catch(err){error.textContent=err.message}
+   queue.shift()
+  }
+  resizing=false
+  refresh()
+ }
+ attach.onclick=()=>picker.click()
+ picker.onchange=()=>{
+  addPhotos([...picker.files])
+  picker.value=''
+ }
+ dialog.onpaste=e=>{
+  if(mode!=='text')return
+  const files=[...e.clipboardData.files].filter(file=>file.type.startsWith('image/'))
+  if(!files.length)return
+  e.preventDefault()
+  addPhotos(files)
+ }
+ prompt.ondragover=e=>{
+  if(!e.dataTransfer.types.includes('Files'))return
+  e.preventDefault()
+  prompt.classList.add('dragging')
+ }
+ prompt.ondragleave=e=>{
+  if(!prompt.contains(e.relatedTarget))prompt.classList.remove('dragging')
+ }
+ prompt.ondrop=e=>{
+  prompt.classList.remove('dragging')
+  if(!e.dataTransfer.files.length)return
+  e.preventDefault()
+  addPhotos([...e.dataTransfer.files])
  }
  voice.onclick=()=>{
   if(speech){speech.stop();return}
@@ -186,8 +286,12 @@ export function mountStart({onFile,onDemo,onCreate}){
   e.preventDefault()
   if(mode==='text'){
    const value=text.value.trim()
-   if(!image&&!value){error.textContent='Опишите квартиру или прикрепите фото плана.';text.focus();return}
-   run(()=>onCreate('interpret',{...(value&&{text:value}),...(image&&{image})}))
+   if(!photos.length&&!value){error.textContent='Опишите квартиру или прикрепите фото плана.';text.focus();return}
+   if(resizing||speech)return
+   run(async()=>{
+    const image=await photoSheet(photos)
+    return onCreate('interpret',{...(value&&{text:value}),...(image&&{image})})
+   })
   }else if(mode==='room')run(()=>onCreate('solve',room()))
   else run(()=>onCreate('generate',{furniture:choices()}))
  }
