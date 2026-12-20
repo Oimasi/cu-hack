@@ -1,0 +1,130 @@
+{
+  "version": 1,
+  "unit": "cm",
+  "grid": 10,
+  "apartments": [
+    {
+      "id": "M04",
+      "name": "Мастерская с зоной отдыха",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          620,
+          0
+        ],
+        [
+          620,
+          350
+        ],
+        [
+          0,
+          350
+        ]
+      ],
+      "entry": [
+        260,
+        0,
+        350,
+        0
+      ],
+      "windows": [
+        [
+          40,
+          350,
+          290,
+          350
+        ],
+        [
+          620,
+          70,
+          620,
+          230
+        ]
+      ],
+      "walls": [
+        {
+          "id": "w1",
+          "line": [
+            390,
+            0,
+            390,
+            350
+          ],
+          "door": [
+            390,
+            110,
+            390,
+            200
+          ],
+          "load_bearing": false
+        }
+      ],
+      "furniture": [
+        {
+          "id": "L",
+          "name": "Длинный рабочий стол",
+          "size": [
+            320,
+            80
+          ],
+          "required": true
+        },
+        {
+          "id": "W",
+          "name": "Шкаф",
+          "size": [
+            150,
+            60
+          ],
+          "required": true
+        },
+        {
+          "id": "A",
+          "name": "Кресло",
+          "size": [
+            80,
+            80
+          ],
+          "required": true
+        },
+        {
+          "id": "R",
+          "name": "Стеллаж",
+          "size": [
+            90,
+            40
+          ],
+          "required": false
+        }
+      ],
+      "wishes": [
+        {
+          "id": "p1",
+          "type": "near_window",
+          "items": [
+            "L"
+          ]
+        },
+        {
+          "id": "p2",
+          "type": "same_room",
+          "items": [
+            "L",
+            "R"
+          ]
+        },
+        {
+          "id": "p3",
+          "type": "separate",
+          "items": [
+            "A",
+            "L"
+          ]
+        }
+      ]
+    }
+  ]
+}

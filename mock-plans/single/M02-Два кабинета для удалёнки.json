@@ -1,0 +1,155 @@
+{
+  "version": 1,
+  "unit": "cm",
+  "grid": 10,
+  "apartments": [
+    {
+      "id": "M02",
+      "name": "Два кабинета для удалёнки",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          780,
+          0
+        ],
+        [
+          780,
+          520
+        ],
+        [
+          0,
+          520
+        ]
+      ],
+      "entry": [
+        0,
+        100,
+        0,
+        190
+      ],
+      "windows": [
+        [
+          70,
+          520,
+          250,
+          520
+        ],
+        [
+          500,
+          520,
+          690,
+          520
+        ]
+      ],
+      "walls": [
+        {
+          "id": "w1",
+          "line": [
+            380,
+            0,
+            380,
+            520
+          ],
+          "door": [
+            380,
+            140,
+            380,
+            230
+          ],
+          "load_bearing": true
+        }
+      ],
+      "furniture": [
+        {
+          "id": "B",
+          "name": "Двуспальная кровать",
+          "size": [
+            160,
+            200
+          ],
+          "required": true
+        },
+        {
+          "id": "D1",
+          "name": "Письменный стол",
+          "size": [
+            120,
+            60
+          ],
+          "required": true
+        },
+        {
+          "id": "D2",
+          "name": "Письменный стол",
+          "size": [
+            120,
+            60
+          ],
+          "required": true
+        },
+        {
+          "id": "W",
+          "name": "Шкаф",
+          "size": [
+            150,
+            60
+          ],
+          "required": true
+        },
+        {
+          "id": "C",
+          "name": "Диван",
+          "size": [
+            200,
+            90
+          ],
+          "required": false
+        },
+        {
+          "id": "R",
+          "name": "Стеллаж",
+          "size": [
+            90,
+            40
+          ],
+          "required": false
+        }
+      ],
+      "wishes": [
+        {
+          "id": "p1",
+          "type": "near_window",
+          "items": [
+            "D1"
+          ]
+        },
+        {
+          "id": "p2",
+          "type": "near_window",
+          "items": [
+            "D2"
+          ]
+        },
+        {
+          "id": "p3",
+          "type": "separate",
+          "items": [
+            "D1",
+            "D2"
+          ]
+        },
+        {
+          "id": "p4",
+          "type": "separate",
+          "items": [
+            "B",
+            "D1"
+          ]
+        }
+      ]
+    }
+  ]
+}

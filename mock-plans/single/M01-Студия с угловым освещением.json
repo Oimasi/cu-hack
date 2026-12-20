@@ -1,0 +1,122 @@
+{
+  "version": 1,
+  "unit": "cm",
+  "grid": 10,
+  "apartments": [
+    {
+      "id": "M01",
+      "name": "Студия с угловым освещением",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          540,
+          0
+        ],
+        [
+          540,
+          460
+        ],
+        [
+          0,
+          460
+        ]
+      ],
+      "entry": [
+        60,
+        0,
+        150,
+        0
+      ],
+      "windows": [
+        [
+          270,
+          460,
+          440,
+          460
+        ],
+        [
+          540,
+          110,
+          540,
+          250
+        ]
+      ],
+      "walls": [],
+      "furniture": [
+        {
+          "id": "B",
+          "name": "Двуспальная кровать",
+          "size": [
+            160,
+            200
+          ],
+          "required": true
+        },
+        {
+          "id": "D",
+          "name": "Письменный стол",
+          "size": [
+            120,
+            60
+          ],
+          "required": true
+        },
+        {
+          "id": "W",
+          "name": "Шкаф",
+          "size": [
+            150,
+            60
+          ],
+          "required": true
+        },
+        {
+          "id": "A",
+          "name": "Кресло",
+          "size": [
+            80,
+            80
+          ],
+          "required": false
+        },
+        {
+          "id": "R",
+          "name": "Стеллаж",
+          "size": [
+            90,
+            40
+          ],
+          "required": false
+        }
+      ],
+      "wishes": [
+        {
+          "id": "p1",
+          "type": "near_window",
+          "items": [
+            "D"
+          ]
+        },
+        {
+          "id": "p2",
+          "type": "separate",
+          "items": [
+            "B",
+            "D"
+          ]
+        },
+        {
+          "id": "p3",
+          "type": "same_room",
+          "items": [
+            "D",
+            "R"
+          ]
+        }
+      ]
+    }
+  ]
+}

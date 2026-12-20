@@ -1,0 +1,178 @@
+{
+  "version": 1,
+  "unit": "cm",
+  "grid": 10,
+  "apartments": [
+    {
+      "id": "M07",
+      "name": "Гостиная с библиотекой",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          700,
+          0
+        ],
+        [
+          700,
+          600
+        ],
+        [
+          0,
+          600
+        ]
+      ],
+      "entry": [
+        700,
+        70,
+        700,
+        160
+      ],
+      "windows": [
+        [
+          0,
+          100,
+          0,
+          250
+        ],
+        [
+          120,
+          600,
+          320,
+          600
+        ],
+        [
+          480,
+          600,
+          640,
+          600
+        ]
+      ],
+      "walls": [
+        {
+          "id": "w1",
+          "line": [
+            0,
+            300,
+            700,
+            300
+          ],
+          "door": [
+            420,
+            300,
+            510,
+            300
+          ],
+          "load_bearing": true
+        }
+      ],
+      "furniture": [
+        {
+          "id": "C",
+          "name": "Диван",
+          "size": [
+            200,
+            90
+          ],
+          "required": true
+        },
+        {
+          "id": "R",
+          "name": "Стеллаж",
+          "size": [
+            90,
+            40
+          ],
+          "required": true
+        },
+        {
+          "id": "A",
+          "name": "Кресло",
+          "size": [
+            80,
+            80
+          ],
+          "required": true
+        },
+        {
+          "id": "D",
+          "name": "Письменный стол",
+          "size": [
+            120,
+            60
+          ],
+          "required": true
+        },
+        {
+          "id": "B",
+          "name": "Двуспальная кровать",
+          "size": [
+            160,
+            200
+          ],
+          "required": true
+        },
+        {
+          "id": "W",
+          "name": "Шкаф",
+          "size": [
+            150,
+            60
+          ],
+          "required": true
+        },
+        {
+          "id": "T",
+          "name": "Обеденный стол",
+          "size": [
+            140,
+            80
+          ],
+          "required": false
+        }
+      ],
+      "wishes": [
+        {
+          "id": "p1",
+          "type": "near_window",
+          "items": [
+            "A"
+          ]
+        },
+        {
+          "id": "p2",
+          "type": "same_room",
+          "items": [
+            "A",
+            "R"
+          ]
+        },
+        {
+          "id": "p3",
+          "type": "same_room",
+          "items": [
+            "C",
+            "R"
+          ]
+        },
+        {
+          "id": "p4",
+          "type": "near_window",
+          "items": [
+            "D"
+          ]
+        },
+        {
+          "id": "p5",
+          "type": "separate",
+          "items": [
+            "B",
+            "C"
+          ]
+        }
+      ]
+    }
+  ]
+}
