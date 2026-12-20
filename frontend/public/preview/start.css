@@ -144,5 +144,17 @@ output{width:24px;text-align:center;font-variant-numeric:tabular-nums}
 .viewer button{right:16px;top:16px;width:42px;height:42px;font-size:28px}
 
 .business,.tools kbd{display:none!important}
-.work>p,.board .legend{display:none!important}
+.work>p{display:none!important}
 .work h1{margin-bottom:28px}
+/* Главная: одно поле и две кнопки; остальное — тихими ссылками */
+.work{display:flex;flex-direction:column}
+.work>h1{order:0}.work>form:not(#custom-item){order:1}.work>.actions{order:2}.work>.tabs{order:3}
+.tabs{background:none;padding:0;margin:6px 0 0;justify-content:center;box-shadow:none}
+.tabs button[data-mode]{display:none}
+.tabs #builder{flex:none;color:var(--muted);text-decoration:underline;text-underline-offset:3px;font-size:14px;gap:6px}
+.tabs #builder svg{display:none}
+.actions{margin-top:10px;gap:10px}
+.actions #upload{flex:none;border:0;background:none;color:var(--muted);min-height:44px;padding-inline:14px}
+.actions #demo{background:none;border:0;color:var(--accent);flex:1;justify-content:center;min-height:44px}
+.tools #attach span,.tools #attach kbd{font-size:13px}
+.board .switch{opacity:.85}
