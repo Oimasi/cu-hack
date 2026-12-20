@@ -109,7 +109,7 @@ export function createWalk({root,canvas,bar,outline,windows,blocks,cx,cy,W,D,cam
     }
     onSwitch();walking=!walking;controls.enabled=!walking;clear()
     toggle.textContent=toggle.title=walking?'К макету':'Прогулка';toggle.setAttribute('aria-label',toggle.title)
-    map.hidden=pad.hidden=!walking;bar.style.display=walking?'none':'flex'
+    map.hidden=!walking;pad.hidden=!walking||!matchMedia('(pointer:coarse)').matches;bar.style.display=walking?'none':'flex'
     canvas.style.cursor=walking?'move':'grab';hint.hidden=!walking||root.clientWidth<600||matchMedia('(pointer:coarse)').matches
     last=performance.now();canvas.focus({preventScroll:true});request()
   }

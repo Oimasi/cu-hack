@@ -258,3 +258,15 @@ main article{animation:fadeup .45s ease both}
 #progress:not(:empty){font-size:13px;color:#6b7d76}
 #progress:not(:empty)::before{content:'';display:inline-block;width:10px;height:10px;margin-right:7px;border:2px solid #c9ded8;border-top-color:var(--pine);border-radius:50%;animation:turn .8s linear infinite;vertical-align:-1px}
 @media(prefers-reduced-motion:reduce){main article{animation:none}}
+/* бургер: иконка + короткий текст у каждого пункта */
+#panel .menu-main button,#panel #estimate-actions button,#panel #edit,#panel #reset,#panel #view3d{gap:12px}
+#panel #estimate-open::before,#panel #proposal-open::before,#panel #redraw::before,#panel #edit::before,#panel #reset::before{content:'';flex:none;width:19px;height:19px;background:var(--pine);-webkit-mask:var(--ic) center/contain no-repeat;mask:var(--ic) center/contain no-repeat}
+#panel #estimate-open{--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='5' y='3' width='14' height='18' rx='2'/%3E%3Cpath d='M9 8h6M9 12h6M9 16h3'/%3E%3C/svg%3E")}
+#panel #proposal-open{--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z'/%3E%3Cpath d='M14 3v5h5'/%3E%3C/svg%3E")}
+#panel #redraw{--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20h4L19 9l-4-4L4 16z'/%3E%3C/svg%3E")}
+#panel #edit{--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3Cpath d='M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1m0-12.8-2.1 2.1M7.7 16.3l-2.1 2.1'/%3E%3C/svg%3E")}
+#panel #reset{--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 10a9 9 0 1 1 2 8M3 4v6h6'/%3E%3C/svg%3E")}
+#panel #edit,#panel #reset{display:flex;align-items:center;justify-content:flex-start;width:100%;border:0;background:none;font-weight:500;font-size:14px;min-height:40px;padding:8px 10px;border-radius:9px;text-align:left}
+#panel #edit:hover:not(:disabled),#panel #reset:hover{background:#edf5ef}
+#panel #edit:disabled{opacity:.4}
+#panel #estimate-open,#panel #estimate-open *{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

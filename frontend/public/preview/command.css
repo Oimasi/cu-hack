@@ -29,3 +29,7 @@
  #command input{font-size:16px}
  #command>div:first-child button{width:44px;height:44px}
 }
+
+#command-hint{align-items:center;padding-right:8px}
+#command-hint .hint-close{margin-left:auto;flex:none;width:26px;height:26px;padding:0;border:0;border-radius:50%;background:#ffffff26;color:white;font-size:18px;line-height:1;cursor:pointer}
+#command-hint .hint-close:hover{background:#ffffff44}

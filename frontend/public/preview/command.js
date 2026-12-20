@@ -68,7 +68,7 @@ export function setupCommand({phone,message,editing,changeVariant,applied}){
  const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition
  mic.hidden=!Recognition
  const drafts=new WeakMap()
- let job,draft,rec
+ let job,draft,rec,hideTimer
  function paint(){
   input.value=draft.text
   input.readOnly=!!rec
@@ -77,6 +77,13 @@ export function setupCommand({phone,message,editing,changeVariant,applied}){
   mic.setAttribute('aria-pressed',!!rec)
   status.classList.toggle('warning',!!draft.error)
   status.textContent=rec?'Слушаю…':draft.pending?'Проверяем правку…':draft.error||draft.message||''
+  clearTimeout(hideTimer)
+  if(!rec&&!draft.pending&&status.textContent){
+   const x=document.createElement('button');x.type='button';x.className='hint-close';x.setAttribute('aria-label','Закрыть');x.textContent='×'
+   const d=draft;const close=()=>{d.error=d.message='';if(d===draft)paint()}
+   x.onclick=close;status.append(x)
+   hideTimer=setTimeout(close,5000)
+  }
  }
  function update(j){
   job=j

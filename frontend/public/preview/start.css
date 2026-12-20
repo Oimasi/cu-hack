@@ -160,3 +160,11 @@ output{width:24px;text-align:center;font-variant-numeric:tabular-nums}
 .actions #builder svg{display:block}
 .tools #attach span,.tools #attach kbd{font-size:13px}
 @media(max-width:520px){.actions{flex-wrap:nowrap}.actions button{padding:0 6px;font-size:13px;min-height:44px}.actions svg{display:none!important}}
+
+/* единое скругление главной: 14px у кнопок и областей */
+.work button,.actions button,.prompt,.tabs,.switch,.custom input,.custom select,#own,.list>div{border-radius:14px!important}
+.tools button,.tabs button,.switch button{border-radius:10px!important}
+.actions button{border-radius:14px!important;border-color:var(--line)}
+#submit{border-radius:14px!important}
+.business button{border-radius:14px!important}
+.actions button{border:1px solid #d9e2dc!important;box-shadow:none!important}.tabs button{border-radius:14px!important}
