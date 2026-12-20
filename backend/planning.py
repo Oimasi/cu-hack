@@ -31,6 +31,8 @@ def best_plan(apt: dict, variant: str, emit=None):
     base = variant == 'base'
     deadline = monotonic() + (1.2 if base else 2.8)
     best = None
+    complete = 0
+    started = monotonic()
     reason = 'Не найден вариант перепланировки с доступными проходами.'
     for changes in ([{}] if base else proposals(apt)):
         if monotonic() >= deadline:
@@ -40,8 +42,9 @@ def best_plan(apt: dict, variant: str, emit=None):
             if base:
                 reason = empty['violations'][0]['message']
             continue
+        scores = []
         plan = place(apt, variant, changes, deadline if base else min(deadline, monotonic()+0.55),
-                     validate, emit if best is None else None)
+                     validate, emit if best is None else None, scores.append)
         if 'reason' in plan:
             reason = plan['reason']
             continue
@@ -49,12 +52,14 @@ def best_plan(apt: dict, variant: str, emit=None):
         if not report['valid']:
             reason = report['violations'][0]['message']
             continue
-        score = sum(w['met'] for w in report['wishes']), len(plan['items'])
+        score = sum(w['met'] for w in report['wishes']), len(plan['items']), *scores[0][2:]
         if best is None or score > best[0]:
             if emit and best is not None:
                 emit({'type': 'preview', 'variant': variant, 'plan': plan})
             best = score, plan, report
-        if score == (len(apt['wishes']), len(apt['furniture'])):
+        if score[:2] == (len(apt['wishes']), len(apt['furniture'])):
+            complete += 1
+        if complete >= 3 or (complete and monotonic() - started > 0.65):
             break
     return best[1:] if best else ({'reason': reason[:500]}, None)
 

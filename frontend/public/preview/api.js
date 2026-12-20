@@ -1,0 +1,30 @@
+function detail(d){
+ if(Array.isArray(d))return d.slice(0,3).map(e=>`${e.loc.slice(1).join('.')}: ${e.msg}`).join('; ')
+ return d?.message||d||'Нет ответа от сервера'
+}
+async function post(path,data,signal){
+ const response=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal:AbortSignal.any([signal,AbortSignal.timeout(60000)])})
+ if(!response.ok){const body=await response.json().catch(()=>({}));throw Error(`HTTP ${response.status} · ${detail(body.detail)}`)}
+ return response
+}
+export async function solve(a,signal,event){
+ const res=await post('solve/stream',a,signal)
+ let buffer=''
+ for await(const part of res.body.pipeThrough(new TextDecoderStream())){
+  const lines=(buffer+part).split('\n');buffer=lines.pop()
+  for(const line of lines){
+   if(!line.trim())continue
+   const msg=JSON.parse(line)
+   if(msg.type==='error')throw Error(detail(msg.detail))
+   if(msg.type==='done'){
+    if(msg.data?.result?.id!==a.id||!msg.data.reports||!msg.data.result.base||!msg.data.result.remodel)throw Error('Неполный ответ сервера')
+    return msg.data
+   }
+   event(msg)
+  }
+ }
+ throw Error('Расчёт прерван до получения результата')
+}
+export async function validate(apartment,variant,plan,signal){
+ return (await post('validate',{apartment,variant,plan},signal)).json()
+}
