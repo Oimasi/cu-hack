@@ -40,7 +40,7 @@ function plan(a,r,after,mini=false){
  ${mini?'':`<g class="dim"><g transform="translate(0 ${H})">${dim(W)}</g><g transform="rotate(90)">${dim(H)}</g></g>`}</g></svg>`
  if(mini)return svg
  const edits=[remove.length?`<em>Демонтаж: ${remove.length}</em>`:'',add.length?`<b>Новых перегородок: ${add.length}</b>`:''].filter(Boolean).join('　·　')
- return `<article><h2>${after?'Перепланировка':'Без перепланировки'}<span>${reason?'Нет решения':`Мебель: ${items.length} из ${a.furniture.length}`}</span></h2><figure>${svg}</figure><p>${reason?`<em>${reason} — рабочий стол 320 × 80 см</em>`:after?edits:'Исходные стены сохранены'}</p></article>`
+  return `<article><h2>${after?'Перепланировка':'Без перепланировки'}<span>${reason?'Нет решения':`Мебель: ${items.length} из ${a.furniture.length}`}</span></h2><figure>${svg}</figure><p>${reason?`<em>${reason}</em>`:after?edits:'Исходные стены сохранены'}</p></article>`
 }
 async function load(path){const res=await fetch(path,{signal:AbortSignal.timeout(6000)});if(!res.ok)throw Error(path);return res.json()}
 try{
