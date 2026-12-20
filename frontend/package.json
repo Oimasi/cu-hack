@@ -5,12 +5,17 @@
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",
-    "build:fast": "vite build"
+    "build:fast": "vite build",
+    "selfcheck": "node --experimental-strip-types --no-warnings scripts/selfcheck.ts"
   },
   "dependencies": {
+    "@fontsource-variable/onest": "^5.3.2",
+    "@fontsource-variable/unbounded": "^5.3.1",
+    "three": "^0.187.0",
     "vue": "^3.5.48"
   },
   "devDependencies": {
+    "@types/three": "^0.187.0",
     "@vitejs/plugin-vue": "^6.1.2",
     "typescript": "^6.0.3",
     "vite": "^8.4.4",
