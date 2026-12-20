@@ -243,6 +243,33 @@
         "title": "Clarification",
         "type": "object"
       },
+      "Color": {
+        "additionalProperties": false,
+        "properties": {
+          "hex": {
+            "pattern": "^#[0-9A-Fa-f]{6}$",
+            "title": "Hex",
+            "type": "string"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          }
+        },
+        "required": [
+          "id",
+          "hex"
+        ],
+        "title": "Color",
+        "type": "object"
+      },
       "Command": {
         "additionalProperties": false,
         "properties": {
@@ -850,12 +877,37 @@
       "Reply": {
         "additionalProperties": false,
         "properties": {
+          "apartment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Apartment"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "color": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Color"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "commands": {
             "items": {
               "type": "string"
             },
             "title": "Commands",
             "type": "array"
+          },
+          "estimate": {
+            "default": false,
+            "title": "Estimate",
+            "type": "boolean"
           },
           "message": {
             "title": "Message",
