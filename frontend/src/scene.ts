@@ -31,6 +31,9 @@ const COLORS = {
   removed: 0xe2412b,
   glass: 0x9cc6ea,
 }
+// оттенки досок: дуб, светлый ясень, орех, беленый дуб
+const WOODS: [number, number, number][] = [[205, 168, 120], [222, 196, 156], [176, 132, 92], [214, 204, 186]]
+const RUGS = [['#c9cfc6', '#8c9a8a'], ['#d9c9b4', '#a97c50'], ['#c7cbd6', '#7f94b8']]
 export const ROOM_TINTS = ['#ead9bd', '#dfe4dd', '#e8dccb', '#dbe1e6', '#efe3cf', '#e3ddd6', '#e6e9d8', '#eadad2']
 
 type Tween = { start: number; dur: number; update: (k: number) => void; done?: () => void }
@@ -221,7 +224,10 @@ export class MaquetteScene {
     this.controls.dispose()
     this.clearGroup(this.shell)
     this.items.forEach(i => this.clearGroup(i.group))
+    this.scene.environment?.dispose()
     this.renderer.dispose()
+    // освобождаем контекст сразу: браузер держит не больше ~16 живых WebGL-контекстов
+    this.renderer.forceContextLoss()
     this.renderer.domElement.remove()
     this.labels.domElement.remove()
   }
@@ -281,6 +287,7 @@ export class MaquetteScene {
     this.occluders = []
     const glassMat = new THREE.MeshPhysicalMaterial({ color: COLORS.glass, transparent: true, opacity: 0.45, roughness: 0.05, transmission: 0.3 })
     const frameMat = new THREE.MeshStandardMaterial({ color: 0x2747e8, roughness: 0.5 })
+    const skirtMat = new THREE.MeshStandardMaterial({ color: 0xf4f1ea, roughness: 0.6 })
     edges.forEach((e, idx) => {
       const g = new THREE.Group()
       g.userData.order = idx
@@ -327,6 +334,19 @@ export class MaquetteScene {
         t = o.t1
       }
       piece(t, len + OUTER_T * 100, 0, H, wallMat)
+      // плинтус по внутренней стороне, с разрывом у входа
+      let b0 = 0
+      const skirt = (t0: number, t1: number) => {
+        if (t1 - t0 < 5) return
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry((t1 - t0) / 100, 0.07, 0.018), skirtMat)
+        const mid = (t0 + t1) / 2
+        mesh.position.set(this.wx(e.a[0] + ux * mid - e.nx * 0.9), 0.035, this.wz(e.a[1] + uy * mid - e.ny * 0.9))
+        mesh.rotation.y = Math.atan2(uy, ux)
+        mesh.receiveShadow = true
+        g.add(mesh)
+      }
+      for (const o of openings) if (o.kind === 'entry') { skirt(b0, o.t0); b0 = o.t1 }
+      skirt(b0, len)
       outer.add(g)
     })
     this.shell.add(outer)
@@ -435,23 +455,70 @@ export class MaquetteScene {
     cv.height = Math.ceil(this.box.h * k)
     const ctx = cv.getContext('2d')!
     const cell = 10 * k
+    // Пол каждой комнаты — своя порода дерева, маленькие комнаты — плитка.
+    const H = cv.height
+    let seed = 7
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
     map.rooms.forEach(r => {
-      ctx.fillStyle = ROOM_TINTS[r.id % ROOM_TINTS.length]
+      // маска комнаты
+      const mask = document.createElement('canvas')
+      mask.width = cv.width; mask.height = H
+      const mx = mask.getContext('2d')!
+      mx.fillStyle = '#000'
+      let minI = Infinity, maxI = -1, minJ = Infinity, maxJ = -1
       for (const c of r.cellList) {
         const i = c % map.cols, j = (c - i) / map.cols
-        ctx.fillRect(i * cell, cv.height - (j + 1) * cell, cell + 0.6, cell + 0.6)
+        mx.fillRect(i * cell, H - (j + 1) * cell, cell + 0.6, cell + 0.6)
+        minI = Math.min(minI, i); maxI = Math.max(maxI, i); minJ = Math.min(minJ, j); maxJ = Math.max(maxJ, j)
       }
+      const tile = r.area < 4
+      const wood = WOODS[r.id % WOODS.length]
+      mx.globalCompositeOperation = 'source-atop'
+      if (tile) {
+        const t = 30 * k
+        for (let y = 0; y < H; y += t) for (let x = 0; x < cv.width; x += t) {
+          const v = 236 + Math.floor(rnd() * 8)
+          mx.fillStyle = `rgb(${v},${v},${v - 4})`
+          mx.fillRect(x, y, t - 1.2, t - 1.2)
+        }
+        mx.fillStyle = 'rgba(120,120,110,0.35)'
+      } else {
+        // доски 18 см, длина 90–150 см, стыки вразбежку, у каждой доски свой оттенок и волокна
+        const bw = 18 * k
+        for (let y = 0; y < H; y += bw) {
+          let x = -rnd() * 120 * k
+          while (x < cv.width) {
+            const len = (90 + rnd() * 60) * k
+            const j = (rnd() - 0.5) * 18
+            const [cr, cg, cb] = wood
+            mx.fillStyle = `rgb(${cr + j},${cg + j * 0.9},${cb + j * 0.8})`
+            mx.fillRect(x, y, len - 1, bw - 1)
+            mx.strokeStyle = `rgba(90,60,30,${0.05 + rnd() * 0.05})`
+            mx.lineWidth = 0.8
+            for (let g = 0; g < 3; g++) {
+              const gy = y + bw * (0.2 + rnd() * 0.6)
+              mx.beginPath(); mx.moveTo(x + 2, gy)
+              mx.bezierCurveTo(x + len * 0.3, gy + (rnd() - 0.5) * 4, x + len * 0.7, gy + (rnd() - 0.5) * 4, x + len - 2, gy)
+              mx.stroke()
+            }
+            x += len
+          }
+        }
+        // ковёр в центре большой комнаты — мебель стоит на нём, как в жизни
+        if (r.area >= 9) {
+          const rw = Math.min((maxI - minI) * cell * 0.55, 240 * k), rh = Math.min((maxJ - minJ) * cell * 0.45, 170 * k)
+          const cx = (r.label[0] - this.box.x) * k, cy = H - (r.label[1] - this.box.y) * k
+          const rug = RUGS[r.id % RUGS.length]
+          mx.fillStyle = rug[0]
+          mx.beginPath(); mx.roundRect(cx - rw / 2, cy - rh / 2, rw, rh, 6 * k); mx.fill()
+          mx.strokeStyle = rug[1]; mx.lineWidth = 5 * k
+          mx.strokeRect(cx - rw / 2 + 10 * k, cy - rh / 2 + 10 * k, rw - 20 * k, rh - 20 * k)
+          mx.lineWidth = 1.5 * k
+          for (let q = 1; q < 4; q++) mx.strokeRect(cx - rw / 2 + (10 + q * 9) * k, cy - rh / 2 + (10 + q * 9) * k, rw - (20 + q * 18) * k, rh - (20 + q * 18) * k)
+        }
+      }
+      ctx.drawImage(mask, 0, 0)
     })
-    // паркет: доски по 20 см со сдвигом стыков
-    ctx.globalCompositeOperation = 'source-atop'
-    ctx.strokeStyle = 'rgba(80,60,30,0.07)'
-    ctx.lineWidth = 1
-    for (let y = 0, row = 0; y < cv.height; y += 20 * k, row++) {
-      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(cv.width, y); ctx.stroke()
-      for (let x = ((row * 37) % 120) * k; x < cv.width; x += 120 * k) {
-        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + 20 * k); ctx.stroke()
-      }
-    }
     ctx.globalCompositeOperation = 'source-over'
     const tex = new THREE.CanvasTexture(cv)
     tex.colorSpace = THREE.SRGBColorSpace
