@@ -3,6 +3,11 @@ import {rates} from './rates.js'
 import {furnitureRates} from './furniture-rates.js'
 import {downloadList} from './buy-all.js'
 
+const samplePrices=[
+ [/диван/i,45900],[/кроват/i,29900],[/шкаф/i,24900],[/стул/i,4900],
+ [/кресл/i,14900],[/стол/i,12900],[/стеллаж|комод/i,9900],[/тумб/i,5900]
+]
+
 const diff=(a,b)=>[...a].filter(x=>!b.has(x))
 
 function axis({line:[x,y,u,v]}){
@@ -68,8 +73,9 @@ export function inventory(work,settings={},original=work){
    const key=JSON.stringify([f.name??item.id,f.size,product?.id,product?.url,actual])
    if(!groups.has(key)){
     const rate=actual?null:furnitureRates.find(r=>r.pattern.test(f.name))
-    const initial=actual??rate?.price??'',saved=settings[key]
-    groups.set(key,{key,name:f.name??item.id,size:f.size,product,rate,actual,initial,price:saved?.price??initial,owned:saved?.owned??false,base:0,remodel:0})
+    const sample=samplePrices.find(([pattern])=>pattern.test(f.name))?.[1]??(f.name?7900:'')
+    const initial=actual??rate?.price??sample,saved=settings[key]
+    groups.set(key,{key,name:product?.name||f.name||item.id,product,size:f.size,rate,actual,initial,price:saved?.price??initial,owned:saved?.owned??false,base:0,remodel:0})
    }
    groups.get(key)[variant]++
   }
@@ -87,6 +93,15 @@ export function purchases(rows,variant){
   else missing+=n
  }
  return {sum:cents/100,count,owned,missing}
+}
+
+export function finishing(outline){
+ const area=Math.abs(outline.reduce((sum,[x,y],i)=>{
+  const [u,v]=outline[(i+1)%outline.length]
+  return sum+x*v-y*u
+ },0))/20000
+ const rate=1800
+ return {area,rate,sum:Math.round(area*rate*100)/100}
 }
 
 const ready=(work,v)=>!work.result[v]?.reason&&work.result[v]?.items&&work.reports[v]?.valid
@@ -113,7 +128,7 @@ const rub=n=>number(n)+' ₽'
 const metres=cm=>number(cm/100)+' м'
 const amount='type="number" inputmode="decimal" step="0.01" max="999999999"'
 const field=(key,label)=>`<label>${label}<input ${amount} min="${key==='height'?0.01:0}" data-value="${key}" placeholder="Укажите"></label>`
-let button,panel,project,work,book,key,measurements,delta,storageError,rows
+let button,panel,project,work,book,key,measurements,delta,storageError,rows,stages,cart,finish
 const get=s=>panel.querySelector(s)
 
 function save(){
@@ -173,10 +188,16 @@ function compare(){
 
 const estimateText=(cost,goods)=>cost==null?'Уточните ставки':goods.missing?(goods.count===goods.missing&&!cost?'Нет цен':`От ${rub(cost)} · неполная сумма`):rub(cost)
 
-function totals(){
+function costs(){
  const jobs=measurements?labor(measurements.lengths,book):null
  const goods=purchases(rows,'remodel')
- const cost=jobs==null?null:jobs+goods.sum
+ const floor=book.floor===false?0:finish.sum
+ const cost=jobs==null?null:Math.round((jobs+goods.sum+floor)*100)/100
+ return {jobs,goods,floor,cost}
+}
+
+function totals(){
+ const {jobs,goods,floor,cost}=costs()
  const paid=book.expenses.reduce((sum,e)=>sum+e.cents,0)/100
  const moved=measurements&&measurements.lengths.some(Boolean)
  button.textContent=['Смета',cost!=null?estimateText(cost,goods):'',moved?'Стоит ли переносить стену?':''].filter(Boolean).join(' · ')
@@ -185,6 +206,7 @@ function totals(){
  const base=purchases(rows,'base')
  if(ready(work,'base'))get('[data-total=base]').textContent=estimateText(base.sum,base)
  if(!measurements)return
+ get('[data-floor-sum]').textContent=rub(floor)
  const total=estimateText(cost,goods)
  get('[data-cost]').textContent=total
  get('[data-total=remodel]').textContent=total
@@ -214,7 +236,7 @@ function furniture(){
  return [false,true].map(owned=>{
   const lines=rows.map((r,i)=>{
    if(r.owned!==owned)return ''
-   const source=r.actual?'Цена товара':r.rate?`Ориентир: <a href="${esc(r.rate.url)}" target="_blank" rel="noopener noreferrer">${esc(r.rate.source)}</a>`:'Укажите цену за штуку'
+   const source=r.actual?'Цена товара':r.rate?`Ориентир: <a href="${esc(r.rate.url)}" target="_blank" rel="noopener noreferrer">${esc(r.rate.source)}</a>`:r.initial?'Демо-цена':'Укажите цену за штуку'
    const quantity=delta&&r.base!==r.remodel?`Без ремонта: ${r.base} шт. · С ремонтом: ${r.remodel} шт.`:`${measurements?r.remodel:r.base} шт.`
    return `<div class="est-item"><b>${esc(r.name)}</b><strong data-subtotal="${i}">${lineTotal(r)}</strong>
    <small>${quantity}${owned?'':` · ${source}${r.initial?` (${rub(r.initial)})`:''}`}</small>
@@ -225,10 +247,14 @@ function furniture(){
  }).join('')
 }
 
+function floorField(){
+ return `<label class="floor"><input type="checkbox" data-floor ${book.floor===false?'':'checked'}><span>Отделка пола<small>Покрытие и укладка · ${number(finish.area)} м² × ${rub(finish.rate)} · демо</small></span><b data-floor-sum></b></label>`
+}
+
 function draw(){
  const fields=measurements?`${measurements.lengths.some(Boolean)?`<h3>${measurements.lengths[0]&&measurements.lengths[0]===measurements.lengths[1]&&!measurements.shifts.length?'Перенос проёма':'Перегородки'} · работы по ГКЛ</h3>
  ${measurements.shifts.map(([id,n])=>`<p>Смещение стены ${esc(id)}: <b>${metres(n)}</b></p>`).join('')}
- <small>Только демонтаж и монтаж ГКЛ на изменённых участках. Отделка, усиление проёма и материалы не включены. Ставки: <a href="${esc(rates.url)}" target="_blank" rel="noopener noreferrer">${esc(rates.source)}</a>.</small>
+ <small>Только демонтаж и монтаж ГКЛ на изменённых участках. Ставки не включают отделку стен, усиление проёма и материалы. Ставки: <a href="${esc(rates.url)}" target="_blank" rel="noopener noreferrer">${esc(rates.source)}</a>.</small>
  ${measurements.lengths.map((n,i)=>{
   const k=rateKey(book,kinds[i])
   return n?field(k,`${i?'Монтаж':'Демонтаж'} · ${metres(n)}, ₽/${k===kinds[i]?'пог. м':'м²'}`):''
@@ -239,6 +265,7 @@ function draw(){
  <details><summary>Для бизнеса · срок окупаемости</summary>
  ${field('profit','Доп. чистая прибыль, ₽/мес.')}${field('loss','Разовые потери от простоя, ₽')}
  <p data-term aria-live="polite"></p></details>`:''
+ get('[data-finish]').innerHTML=measurements?floorField():''
  get('[data-content]').innerHTML=`<h3>Стоит ли делать ремонт?</h3>${compare()}${fields}${furniture()}`
  get('[data-cost]').textContent='Нет расчёта'
  get('[data-parts]').textContent=get('[data-left]').textContent=''
@@ -249,6 +276,15 @@ function draw(){
  expenses()
 }
 
+function stageControls(shopping){
+ const back=shopping?'К планировке':'На главную'
+ const arrow='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>'
+ return `<div class="stages" role="group" aria-label="Этап проекта">
+ <button value="close" title="${back}" aria-label="${back}">${arrow}</button>
+ <b aria-current="step">${shopping?'Покупки':'Планировка'}</b>
+ <button value="next" title="К покупкам" aria-label="К покупкам" ${shopping?'disabled':''}>${arrow}</button></div>`
+}
+
 function mount(){
  const css=document.createElement('link')
  css.rel='stylesheet';css.href=new URL('./estimate.css',import.meta.url);document.head.append(css)
@@ -256,13 +292,27 @@ function mount(){
  if(!actions){actions=document.createElement('div');actions.id='estimate-actions';document.querySelector('#command').after(actions)}
  button=document.createElement('button');button.id='estimate-open';button.onclick=openEstimate
  actions.append(button)
+ const apartments=document.querySelector('#apartments')
+ apartments.insertAdjacentHTML('beforebegin',stageControls(false))
+ stages=apartments.previousElementSibling
+ stages.querySelector('[value=close]').onclick=()=>document.querySelector('header strong').click()
+ stages.querySelector('[value=next]').onclick=openCart
+ cart=document.createElement('dialog');cart.id='cart';cart.setAttribute('aria-labelledby','cart-title')
+ cart.innerHTML=`<div class="checkout-header">${stageControls(true)}<b></b></div><div class="checkout"></div>`
+ document.body.append(cart)
+ cart.onclick=cartClick
+ cart.onchange=({target})=>{
+  if(target.matches('[data-floor]')){
+   book.floor=target.checked;save();totals();showCart('remodel',false,'[data-floor]')
+  }
+ }
  panel=document.createElement('dialog');panel.id='estimate';panel.setAttribute('aria-labelledby','estimate-title')
  panel.innerHTML=`<div class="est-head"><h2 id="estimate-title">Смета</h2><button aria-label="Закрыть смету">×</button></div>
  <div role="alert" class="warning"></div>
  <div class="est-summary" aria-live="polite"><div>С ремонтом · ориентир <b data-cost></b></div><div>Уже оплачено <b data-paid></b></div></div>
  <button class="primary" data-buy aria-describedby="buy-info">Купить всё</button>
  <small id="buy-info">Скачать TXT со ссылками на мебель из плана «После»</small>
- <p data-parts></p><p data-left></p><button data-mark></button>
+ <p data-parts></p><div data-finish></div><button class="primary" data-review>Перейти к покупкам</button><p data-left></p><button data-mark></button>
  <div data-content></div>
  <h3>Оплачено</h3>
  <small>Фактические расходы хранятся в этом браузере и не прибавляются к смете.</small>
@@ -270,6 +320,8 @@ function mount(){
  <input name="sum" aria-label="Сумма, ₽" placeholder="Сумма, ₽" ${amount} min="0.01" required><button class="primary">Записать</button></form><div data-list></div>`
  document.body.append(panel)
  get('button').onclick=()=>panel.close()
+ get('[data-review]').onclick=()=>{panel.close();if(!cart.open)openCart()}
+ panel.onclose=()=>{if(cart.open)showCart(cart.dataset.variant,false,'[value=edit]')}
  get('[data-buy]').onclick=()=>downloadList(rows)
  get('[data-mark]').onclick=()=>{
   if(!measurements||book.expenses.some(e=>e.jobs===true))return
@@ -279,6 +331,7 @@ function mount(){
   save();expenses()
  }
  panel.oninput=({target:t})=>{
+  if(t.matches('[data-floor]')){book.floor=t.checked;save();totals();return}
   const index=t.dataset.price??t.dataset.owned
   if(index!==undefined){
    const row=rows[index]
@@ -313,19 +366,87 @@ function mount(){
 export function updateEstimate(active){
  if(!button)mount()
  button.hidden=!active?.work||!!active.live
- if(button.hidden){panel.close();return}
+ stages.hidden=button.hidden
+ if(button.hidden){panel.close();cart.close();return}
  if(project!==active){
-  panel.close();get('form').reset();project=active;load(active.original?.a||active.work.a)
+  cart.close();panel.close();get('form').reset();project=active;load(active.original?.a||active.work.a)
  }
  const original=active.original??active.work
  work={...active.work,result:{...active.work.result,base:original.result.base},reports:{...active.work.reports,base:original.reports.base}}
+ finish=finishing(work.a.outline)
  rows=inventory(work,book.goods,original)
  measurements=ready(work,'remodel')?measure(work.a.walls,work.result.remodel):null
  delta=changes(work)
  if(panel.open)draw();else totals()
+ if(cart.open)showCart(cart.dataset.variant,!!cart.dataset.added&&book.cart===cartOrder(cart.dataset.variant))
 }
 
 export function openEstimate(){
  if(!button||button.hidden||panel.open)return
  panel.showModal();draw();panel.scrollTop=0
+}
+
+function cartLine(row,variant){
+ const n=row[variant],p=row.product
+ const link=/^https:\/\//i.test(p?.url)?`<a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">${esc(p.shop||'Магазин')} ↗</a>`:''
+ const info=[link,row.size?.join(' × ')&&esc(row.size.join(' × '))+' см',row.price===row.initial&&!row.actual&&!row.rate?'Демо-цена':''].filter(Boolean)
+ return `<div class="purchase"><div><b>${esc(row.name)}</b><small>${info.join(' · ')}</small></div>
+ <div><b>${row.price?rub(n*Math.round(row.price*100)/100):'Нет цены'}</b><small>${n} шт.${row.price?' × '+rub(row.price):''}</small></div></div>`
+}
+
+function openCart(){
+ if(cart.open)return
+ cart.querySelector('.checkout-header>b').textContent=work.a.name||work.a.id
+ showCart(measurements?'remodel':'base')
+ cart.showModal()
+ cart.scrollTop=0
+}
+
+function cartOrder(variant){
+ return JSON.stringify([variant,rows.filter(r=>!r.owned&&r[variant]).map(r=>[r.key,r[variant],r.price])])
+}
+
+function cartClick(e){
+ const action=e.target.closest('button')?.value
+ if(action==='close')cart.close()
+ if(action==='edit')openEstimate()
+ if(action==='base'||action==='remodel')showCart(action,false,'[aria-pressed=true]')
+ if(action==='add'){
+  book.cart=cartOrder(cart.dataset.variant)
+  save()
+  showCart(cart.dataset.variant,true,'[value=back]')
+  cart.scrollTop=0
+ }
+ if(action==='back')showCart(cart.dataset.variant,false,'[value=add]')
+}
+
+function showCart(variant,added=false,focus){
+ if(!measurements)variant='base'
+ const remodel=variant==='remodel',valid=ready(work,variant)
+ const items=rows.filter(r=>!r.owned&&r[variant])
+ const goods=purchases(items,variant)
+ const {cost,floor}=costs()
+ const line=(name,value)=>`<div class="bill"><span>${name}</span><b>${value==null?'Уточните ставку':rub(value)}</b></div>`
+ const jobs=remodel?measurements.lengths.map((cm,i)=>cm?line((i?'Монтаж':'Демонтаж')+' перегородок · '+metres(cm),labor(i?[0,cm]:[cm,0],book)):'').join(''):''
+ const shifts=remodel?measurements.shifts.map(([id,n])=>`<small>Смещение стены ${esc(id)} на ${metres(n)}</small>`).join(''):''
+ const total=added||!remodel?goods.sum:cost
+ cart.dataset.variant=variant
+ cart.dataset.added=added?'yes':''
+ const order=cartOrder(variant)
+ const inCart=book.cart===order
+ cart.querySelector('.checkout').innerHTML=`<div class="cart-head"><h2 id="cart-title">${added?'Корзина':'Покупки и ремонт'}</h2></div>
+ ${added?'<p role="status">Товары в демо-корзине. Заказ не отправлен.</p><button value="back">Вернуться к расчёту</button>':`<div class="cart-tabs">
+ <button value="base" aria-pressed="${!remodel}" ${ready(work,'base')?'':'disabled'}>Без ремонта</button>
+ <button value="remodel" aria-pressed="${remodel}" ${measurements?'':'disabled'}>С ремонтом</button></div>`}
+ ${valid?`<div class="cart-body">
+ ${!added&&remodel?`<h3>Изменения</h3>${shifts}${jobs||'<small>Перегородки остаются на месте</small>'}${floorField()}`:''}
+ <h3>Мебель · ${goods.count} шт.<b>${estimateText(goods.sum,goods)}</b></h3>
+ ${items.map(r=>cartLine(r,variant)).join('')||'<p>Нет мебели для покупки.</p>'}
+ ${!added?'<button value="edit">Изменить цены и отметить свою мебель</button>':''}
+ </div>
+ <div class="cart-bottom"><div class="bill"><b>${added?'Товары в корзине':'Итого по проекту'}</b><b>${estimateText(total,goods)}</b></div>
+ <small>${added?'Работы и отделка оплачиваются отдельно.':'В корзину попадёт только мебель. Цены ориентировочные.'}</small>
+ ${added?'':`<button class="primary" value="add" ${goods.count?'':'disabled'}>${inCart?'Открыть корзину':book.cart?'Обновить корзину':'Добавить в корзину'} · ${estimateText(goods.sum,goods)}</button>`}</div>`:'<p>Для расчёта нужен проверенный вариант планировки.</p>'}`
+ if(cart.querySelector('[data-floor-sum]'))cart.querySelector('[data-floor-sum]').textContent=rub(floor)
+ if(focus)cart.querySelector(focus)?.focus({preventScroll:true})
 }
