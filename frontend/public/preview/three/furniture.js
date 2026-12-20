@@ -1,3 +1,6 @@
+import {CanvasTexture,CylinderGeometry,MeshBasicMaterial,MeshStandardMaterial,PlaneGeometry} from './three.min.js'
+import {isLamp} from '../plans.js'
+
 // Centimetres, front at -Z. Scale only the model, never the pick rim or walk bounds.
 export function furnish(name,width,depth,parent,{box,round,group,mesh,ball,taper,plant,cushion,oak,cream,ink,brass,sage,clay,walnut}){
   const steel='#526065:metal',chrome='#c6cdca:metal',black='#20272a',blue='#35667b',gold='#ecb34c',both=[-1,1]
@@ -8,6 +11,35 @@ export function furnish(name,width,depth,parent,{box,round,group,mesh,ball,taper
   }
   const b=(...args)=>box(g,...args),r=(...args)=>round(g,...args)
   function finish(m){m.userData.finish=true;return m}
+  if(isLamp(name)){
+    // Catalogue size includes approach clearance, not the shade diameter.
+    size(width,depth)
+    g.scale.x=g.scale.z=Math.min(1,width/36,depth/36)
+    r('#47382d:metal',0,1,0,13,2)
+    r(brass,0,2.4,0,12.6,1.2)
+    r(brass,0,5,0,3,5)
+    r(brass,0,70,0,1.15,128)
+    r('#916532:metal',0,133,0,2.5,8)
+    const bulb=orb(new MeshStandardMaterial({color:'#fff8df',emissive:'#ffedbb',emissiveIntensity:1.4}),0,142,0,5,6)
+    bulb.castShadow=false
+    // The local Three bundle has no point lights. Keep the pool inside the clearance area.
+    const canvas=document.createElement('canvas')
+    canvas.width=canvas.height=64
+    const ctx=canvas.getContext('2d'),fade=ctx.createRadialGradient(32,32,8,32,32,32)
+    fade.addColorStop(0,'#ffda80aa');fade.addColorStop(1,'#ffda8000')
+    ctx.fillStyle=fade;ctx.fillRect(0,0,64,64)
+    const light=new MeshBasicMaterial({map:new CanvasTexture(canvas),transparent:true,depthWrite:false})
+    light.addEventListener('dispose',()=>light.map.dispose())
+    const pool=mesh(g,new PlaneGeometry(60,60),light,0,.5,0)
+    pool.rotation.x=-Math.PI/2;pool.castShadow=false;pool.userData.ignorePick=true
+    const shade=finish(mesh(g,new CylinderGeometry(12,18,28,48,1,true),'#ffda8b:linen',0,144,0))
+    shade.material=new MeshStandardMaterial({map:shade.material.map,color:'#ffe3a3',side:2,transparent:true,opacity:.73,depthWrite:false})
+    shade.castShadow=false
+    for(const [radius,y] of [[18,130],[12,158]]){
+      mesh(g,new CylinderGeometry(radius+.2,radius+.2,1,48,1,true),brass,0,y,0)
+    }
+    return g
+  }
   function orb(c,x,y,z,a,h=a,d=a){
     const m=mesh(g,ball,c,x,y,z);m.scale.set(a,h,d);return m
   }

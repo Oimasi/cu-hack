@@ -1,3 +1,4 @@
+from copy import deepcopy
 from math import ceil, sqrt
 from time import monotonic
 from uuid import uuid4
@@ -6,11 +7,13 @@ from dense import recover
 from facing import orient
 from geometry import validate
 from layouts import proposals
-from meeting import arrange_group
+from meeting import arrange_group, identify_group
 from commercial import arrange
 import restaurant
 import showroom
-from photo import preserve
+import daylight
+import kitchen
+from photo import _together, preserve
 from models import Apartment, Selection
 from solver import place
 
@@ -34,13 +37,33 @@ def generate_apartment(selection: Selection) -> Apartment:
                      windows=[[40, height, 180, height], [width-180, height, width-40, height]])
 
 
-def best_plan(apt: dict, variant: str, emit=None):
+def _flexible_remodel(apt, unchanged, emit):
+    plan, report = unchanged
+    separation = {w['id'] for w in apt['wishes'] if w['type'] in ('separate', 'exclusive_room')}
+    met = {w['id'] for w in report['wishes'] if w['met']} if report else set()
+    if separation - met:
+        candidate, checked = best_plan(apt, 'remodel', emit)
+        if checked:
+            improved = {w['id'] for w in checked['wishes'] if w['met']}
+            if not report or (improved > met and (improved - met) & separation):
+                return candidate, checked
+    if not report:
+        return unchanged
+    return dict(plan, add=[], remove=[]), report
+
+
+def best_plan(apt: dict, variant: str, emit=None, *, flexible=False):
+    if flexible and variant == 'remodel':
+        return _flexible_remodel(apt, best_plan(apt, 'base'), emit)
     if len(apt['furniture']) == 14 and len(apt['walls']) == 1:
         grouped_plan = restaurant.best(apt, variant) or showroom.best(apt, variant)
         if grouped_plan:
             return grouped_plan
     base = variant == 'base'
     if not base:
+        office = daylight.best(apt)
+        if office:
+            return office
         # Перегородки могут исчезнуть, поэтому сравниваем только с внешним контуром.
         xs, ys = zip(*apt['outline'])
         width, height = max(xs) - min(xs), max(ys) - min(ys)
@@ -111,7 +134,7 @@ def best_plan(apt: dict, variant: str, emit=None):
     return (best[1] if grouped else orient(apt, best[1])), best[2]
 
 
-def solve_apartment(apartment: Apartment, emit=None, *, photo=None, warnings=None) -> dict:
+def solve_apartment(apartment: Apartment, emit=None, *, photo=None, warnings=None, flexible=False) -> dict:
     apt = apartment.model_dump()
     if emit:
         emit({'type': 'apartment', 'apartment': apt})
@@ -121,9 +144,21 @@ def solve_apartment(apartment: Apartment, emit=None, *, photo=None, warnings=Non
         if emit:
             emit({'type': 'search', 'variant': variant})
         reconstruct = variant == 'base' and photo is not None
-        result[variant], reports[variant] = best_plan(apt, variant, None if reconstruct else emit)
+        if flexible and variant == 'remodel':
+            result[variant], reports[variant] = _flexible_remodel(apt, unchanged, emit)
+        else:
+            result[variant], reports[variant] = best_plan(apt, variant, None if reconstruct else emit)
+        if flexible and variant == 'base':
+            # Keep the optimized layout independent of the reconstructed photo coordinates.
+            unchanged = kitchen.best(apt) or deepcopy((result[variant], reports[variant]))
         if reconstruct:
             notes = preserve(apt, photo, {'result': result, 'reports': reports})
+            # A kitchen photo can include an island and stools beyond the simple dining group.
+            group = identify_group(apt) if flexible else None
+            if group and not group[2] and reports['base'] and all(w['met'] for w in reports['base']['wishes']):
+                positions = {p['id']: p for p in result['base']['items']}
+                if _together(*group[:2], positions, {f['id']: f for f in apt['furniture']}):
+                    unchanged = deepcopy((result['base'], reports['base']))
             if warnings is not None:
                 warnings.extend(notes)
         if emit:

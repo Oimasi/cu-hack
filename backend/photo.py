@@ -1,7 +1,8 @@
+from functools import lru_cache
 from time import monotonic
 
 from geometry import validate
-from meeting import arrange_group, identify_group
+from meeting import arrange_group, clear_doors, identify_group
 
 
 PHOTO_PROMPT = '''
@@ -11,6 +12,8 @@ PHOTO_PROMPT = '''
 В тот же JSON добавь поле "placements":[{"id":"D","x":100,"y":200,"angle":0}] для всех видимых
 предметов по id из furniture. Не копируй пример. x,y — левый нижний угол после поворота, см по сетке 10,
 X вправо, Y вверх. angle 0/90/180/270: фасад вверх/влево/вниз/вправо; при 90/270 стороны size меняются.
+У стула фасад — направление взгляда сидящего, не спинка. У общего стола сохрани порядок кресел
+в каждом ряду и у торцов. Слева от стола смотрят вправо (270), справа — влево (90).
 Оцени координаты сверху по изображению. Для перспективы без масштаба укажи в warnings, что размеры
 и положения приблизительны. Если положение не определить, пропусти его и предупреди в warnings.'''
 
@@ -35,11 +38,63 @@ def _together(table, chairs, positions, catalog):
         x, y, u, v = box(key)
         angle = positions[key]['angle']
         gap = {0: bottom-v, 90: x-right, 180: y-top, 270: left-u}[angle]
-        aligned = left < u and x < right if angle % 180 == 0 else bottom < v and y < top
-        if not aligned or not 0 <= gap <= 60:
+        aligned = left <= x and u <= right if angle % 180 == 0 else bottom <= y and v <= top
+        if not aligned or not 0 <= gap <= 30:
             return False
         sides.add(angle)
     return len(sides) >= 2
+
+
+def _match_seats(plan, chairs, photo, catalog):
+    # Interchange only identical footprints. Minimise total displacement, not ID order.
+    for size in {tuple(catalog[c]['size']) for c in chairs}:
+        seats = [p for p in plan['items'] if p['id'] in chairs and tuple(catalog[p['id']]['size']) == size]
+        keys = [p['id'] for p in seats]
+
+        def center(p):
+            w, h = size[::-1] if p['angle'] % 180 else size
+            return p['x'] + w/2, p['y'] + h/2
+
+        cost = [[sum((a-b)**2 for a, b in zip(center(photo[k]), center(p))) if k in photo else 0
+                 for k in keys] for p in seats]
+
+        @lru_cache(None)
+        def assign(mask):
+            i = mask.bit_count()
+            if i == len(keys):
+                return 0, ()
+            choices = []
+            for j, key in enumerate(keys):
+                if not mask & (1 << j):
+                    rest, ids = assign(mask | (1 << j))
+                    choices.append((cost[i][j]+rest, (key, *ids)))
+            return min(choices)
+
+        for seat, key in zip(seats, assign(0)[1]):
+            seat['id'] = key
+        assign.cache_clear()
+
+
+def _photo_group(apt, table, chairs, photo, catalog, deadline):
+    anchor = photo[table]
+    w, h = catalog[table]['size']
+    across, along = ('x', 'y') if (h > w) != bool(anchor['angle'] % 180) else ('y', 'x')
+    sides = set()
+    ends = 0
+    for key in chairs:
+        if key not in photo:
+            continue
+        p = photo[key]
+        a, b = catalog[key]['size']
+        if bool(p['angle'] % 180) != (across == 'y'):
+            a, b = b, a
+        x, y = p[across]+a/2-anchor[across], p[along]+b/2-anchor[along]
+        if 0 <= x <= min(w, h):
+            ends += (y >= max(w, h)) - (y <= 0)
+        else:
+            sides.add(x < 0)
+    if len(sides) == 2:
+        return arrange_group(apt, 'base', {}, deadline, anchor=anchor, preferred_end=ends)
 
 
 def preserve(apt: dict, placements: object, solution: dict) -> list[str]:
@@ -77,19 +132,26 @@ def preserve(apt: dict, placements: object, solution: dict) -> list[str]:
     if group and group[2]:
         table, chairs, _ = group
         if not (_together(table, chairs, start, catalog) and
-                validate(apt, 'base', {'items': list(start.values())})['valid']):
-            plan = ({'items': list(original.values())} if _together(table, chairs, original, catalog)
-                    else arrange_group(apt, 'base', {}, deadline))
+                validate(apt, 'base', {'items': list(start.values())})['valid'] and
+                clear_doors(apt, start.values(), catalog)):
+            plan = None
+            if table in photo:
+                plan = _photo_group(apt, table, chairs, {k: start[k] for k in photo}, catalog,
+                                    min(deadline, monotonic()+0.16))
+            if not plan:
+                plan = arrange_group(apt, 'base', {}, deadline)
             if plan:
+                _match_seats(plan, chairs, photo, catalog)
                 for i, p in enumerate(plan['items']):
                     key = p['id']
                     if key != table and key not in chairs and key in start:
                         plan['items'][i] = start[key]
-                        if not validate(apt, 'base', plan)['valid']:
+                        if not validate(apt, 'base', plan)['valid'] or not clear_doors(apt, [start[key]], catalog):
                             plan['items'][i] = p
                 solution['result']['base'] = plan
                 solution['reports']['base'] = validate(apt, 'base', plan)
                 return ['Координаты по фото неточны. Стулья расставлены вокруг общего стола с проверкой проходов.']
+            return failed
     best = None
     visited = set()
 

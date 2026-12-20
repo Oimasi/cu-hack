@@ -1,4 +1,5 @@
 import {plan,metres,esc} from './plans.js'
+import {rooms,placeLabels} from './zones.js'
 import {groups} from './editor.js'
 import {mountQuestions} from './questions.js'
 
@@ -155,17 +156,17 @@ export function mountStart({onFile,onDemo,onCreate}){
   $('.switch').hidden=false
   const [w,h]=[0,1].map(i=>Math.max(...a.outline.map(p=>p[i])))
   $('#sheet').textContent='Пример  /  '+a.id
-  $('#area').textContent=(w*h/10000).toLocaleString('ru')+' м²'
+  const zones=rooms(a,after?result.remodel:undefined)
+  $('#area').textContent=(zones.reduce((sum,z)=>sum+z.area,0)/10000).toLocaleString('ru')+' м²'
   drawing.setAttribute('aria-label',`${a.name}, ${metres(w)} на ${metres(h)}`)
   drawing.innerHTML=plan(a,result,after)
   const svg=$('.drawing svg')
   svg.setAttribute('inert','')
   svg.classList.toggle('build',animate)
   all('.item').forEach((el,i)=>{el.removeAttribute('tabindex');el.style.setProperty('--i',i)})
-  const zones=after?[[280,340,38.08],[740,300,24.48]]:[[175,340,23.8],[455,340,14.28],[740,185,12.96],[740,455,11.52]]
   const light=a.windows.filter(([,y])=>!y).map(([x,,end])=>`<path d="M${x} 10h${end-x}l70 245h-${end-x}Z" fill="url(#sun)"/>`).join('')
   $('.furn').insertAdjacentHTML('beforebegin',`<defs><linearGradient id="sun" x2="0%" y2="100%"><stop stop-color="#fffef4" stop-opacity=".84"/><stop offset="1" stop-color="#fffef4" stop-opacity="0"/></linearGradient></defs>${light}`)
-  svg.insertAdjacentHTML('beforeend',zones.map(([x,y,n])=>`<text class="zone" x="${x}" y="${y}" text-anchor="middle">${n.toLocaleString('ru')} м²</text>`).join(''))
+  queueMicrotask(()=>placeLabels(svg,zones,a,after?result.remodel:undefined))
  }
  async function example(){
   const [batch,results]=await Promise.all(['../docs/Metrazh_Start_Data/batch.json','../results.json'].map(async path=>{
@@ -174,7 +175,7 @@ export function mountStart({onFile,onDemo,onCreate}){
   }))
   sample=batch.apartments.find(a=>a.id==='A05');result=results.results.find(r=>r.id==='A05')
   if(!result?.base.items||!sample)throw Error()
-  draw()
+  if(dialog.open)draw()
  }
  $('.switch').hidden=true
  example().catch(()=>{drawing.textContent='Не удалось загрузить чертёж примера.'})
@@ -193,7 +194,6 @@ export function mountStart({onFile,onDemo,onCreate}){
    el.animate([{transform:from},{transform:to}],timing)
    el.querySelector('g')?.animate([{scale:'1',opacity:1},{scale:'.56',opacity:.6},{scale:'1',opacity:1}],timing)
   })
-  all('.zone').forEach(el=>el.animate([{opacity:0},{opacity:1}],{duration:360,delay:after?1200:700,fill:'backwards'}))
  })
  const builder=$('#builder'), studio=$('iframe'), layout=$('.layout')
  builder.onclick=()=>{
@@ -212,7 +212,7 @@ export function mountStart({onFile,onDemo,onCreate}){
    const a=data.apartment
    if(typeof a?.id!=='string'||!a.id.trim()||!Array.isArray(a.outline)||!Array.isArray(a.furniture))return
    closeStudio()
-   run(()=>onCreate('solve',a))
+   run(()=>onCreate('custom',a))
   }
  })
  function refresh(){
@@ -445,6 +445,7 @@ export function mountStart({onFile,onDemo,onCreate}){
  function openStart(){
   document.body.hidden=false
   show()
+  if(sample&&result?.base.items)draw()
  }
  if(stylesheet.sheet)openStart()
  else stylesheet.onload=stylesheet.onerror=openStart

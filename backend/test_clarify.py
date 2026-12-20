@@ -14,6 +14,7 @@ ANSWER = {'id': 'entry', 'question': 'Где вход?', 'answer': 'Снизу �
 
 @pytest.fixture
 def client(monkeypatch):
+    monkeypatch.setenv('METRAZH_PROVIDER', 'dslab')
     monkeypatch.setattr(interpret, '_calls', interpret.deque())
     monkeypatch.setenv('DSLAB_API_KEY', 'test')
     monkeypatch.delenv('DSLAB_MODEL', raising=False)
@@ -28,7 +29,7 @@ def reply(obj):
 def test_one_round(client, monkeypatch):
     def ask(request, *, timeout):
         payload = json.loads(request.data)
-        assert timeout <= 10
+        assert timeout == 20
         assert payload['model'] == 'gpt-6.2-sol'
         return reply({'questions': [QUESTION]})
 
@@ -105,6 +106,7 @@ def test_build_with_answers(client, monkeypatch):
 def test_estimated_draft(client, monkeypatch, extra):
     body = {'text': 'Комната, стол 120×60 см', 'answers': [ANSWER], **extra}
     prompts = []
+    monkeypatch.setattr(interpret, 'monotonic', lambda: 24 if prompts else 0)
 
     def build(request, *, timeout):
         system, user = json.loads(request.data)['messages']
@@ -119,7 +121,7 @@ def test_estimated_draft(client, monkeypatch, extra):
         if len(prompts) == 1:
             assert timeout <= 25
             return reply({'error': 'missing_data'})
-        assert 0 < timeout <= 15 and prompts[1] != prompts[0]
+        assert timeout == 11 and prompts[1] != prompts[0]
         return reply(dict(name='Комната', outline=[[0, 0], [400, 0], [400, 400], [0, 400]],
                           entry=[150, 0, 240, 0], windows=[], walls=[], wishes=[],
                           furniture=[dict(id='D', name='Стол', size=[120, 60], required=True)]))

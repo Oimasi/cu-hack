@@ -612,8 +612,8 @@ export function mount3D(container,apartment,plan,{onSelect,onMove,appearances={}
         }
       }
       plant(g,w*.2,h,0)
-    }else{
-      const low=/комод|тумб/i.test(name),tv=/тв|телевизор/i.test(name)
+    }else if(/шкаф|гардероб|комод|тумб|wardrobe|cupboard|dresser|cabinet/i.test(name)){
+      const low=/комод|тумб|dresser/i.test(name),tv=/тв|телевизор/i.test(name)
       const h=low?(tv?46:/тумб/i.test(name)?56:86):208
       const front=-d/2,plinth=low?12:8
       if(low)feet(plinth,6)
@@ -641,6 +641,20 @@ export function mount3D(container,apartment,plan,{onSelect,onMove,appearances={}
         plant(g,-w*.23,h,0)
         if(w>70)for(let i=0;i<2;i++)b(i?cream:sage,w*.22,h+2+i*4,0,24,4,18,.7).rotation.y=.16*i
       }
+    }else{
+      // Unknown models have a footprint, not an assumed cabinet height.
+      b('#8daaa0',0,1.5,0,w,3,d,1).userData.finish=true
+      const canvas=document.createElement('canvas')
+      canvas.width=512;canvas.height=112
+      const ctx=canvas.getContext('2d')
+      ctx.fillStyle='#f8faf6';ctx.fillRect(0,0,512,112)
+      ctx.font='600 48px Arial';ctx.textAlign='center';ctx.fillStyle='#17362f'
+      ctx.fillText(name.length>22?name.slice(0,21)+'…':name,256,73,474)
+      const map=maps['label:'+id]=new T.CanvasTexture(canvas)
+      map.colorSpace=T.SRGBColorSpace
+      const label=mesh(g,plane,new T.MeshBasicMaterial({map}),0,3.2,0)
+      const span=Math.min(w*.92,d*4,120)
+      label.scale.set(span,span*112/512,1);label.rotation.x=-Math.PI/2;label.castShadow=false
     }
     // Keep accessories and hardware independent from the finish of the item.
     const finishes=new Map()

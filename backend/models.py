@@ -83,7 +83,7 @@ class Apartment(Model):
     outline: list[Point] = Field(min_length=4, max_length=10200)
     entry: Line
     windows: list[Line] = Field(max_length=10200)
-    walls: list[Wall] = Field(max_length=3)
+    walls: list[Wall] = Field(max_length=12)
     furniture: list[Furniture] = Field(max_length=14)
     wishes: list[Wish] = Field(max_length=8)
 

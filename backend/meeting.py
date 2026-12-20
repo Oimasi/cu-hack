@@ -38,7 +38,8 @@ def _group(table, chairs, sizes, vertical, ends, gap):
 
 def identify_group(apt):
     meeting = ('конферен', 'переговор', 'совещан', 'митинг', 'conference', 'meeting', 'boardroom')
-    hall = any(s in (apt.get('name') or '').casefold() for s in meeting)
+    title = (apt.get('name') or '').casefold()
+    hall = any(s in title for s in meeting)
     chairs, tables = [], []
     for item in apt['furniture']:
         name = item.get('name', '').casefold()
@@ -56,12 +57,75 @@ def identify_group(apt):
     explicit, dining, table = tables[0]
     if len(tables) > 1 and tables[1][0] == explicit:
         return None
-    if not (explicit or hall or dining) and len(chairs) < 4:
+    if not (explicit or hall or dining) and (len(chairs) < 4 or any(
+            s in title for s in ('квартир', 'гостин', 'кухн', 'спальн', 'apartment', 'living room', 'kitchen'))):
         return None
     return table['id'], chairs, explicit or hall or not dining
 
 
-def _place_extras(apt, variant, plan, extras, bounds, deadline):
+def _door_space(apt, changes, stride, *, compact=False):
+    doors = [apt['entry'], *(w['door'] for w in apt['walls'] if w['id'] not in changes.get('remove', [])),
+             *(w['door'] for w in changes.get('add', []))]
+    mask = 0
+    for door in doors:
+        vertical, k, a, b = geometry._segment(door)
+        depth = 6 if compact else b-a
+        stop = min(stride-1, k+depth) if vertical else k+depth
+        for offset in range(max(0, k-depth), stop):
+            mask |= geometry._strip((vertical, offset, a, b), stride)
+    return mask
+
+
+def clear_doors(apt, items, catalog):
+    stride = max(x for x, _ in apt['outline']) // 10 + 1
+    doors = _door_space(apt, {}, stride)
+    for p in items:
+        w, h = catalog[p['id']]['size']
+        if p['angle'] % 180:
+            w, h = h, w
+        if doors & (geometry._rectangle(stride, w//10, h//10) << (p['x']//10+p['y']//10*stride)):
+            return False
+    return True
+
+
+def _seating(table, chairs, sizes, vertical, gap, preferred_end):
+    # Prefer one free short edge for a direct approach to the tabletop.
+    w, h, _ = sizes[table]
+    length, depth = max(w, h), min(w, h)
+    capacity = depth // min(sizes[c][0] for c in chairs)
+    counts = sorted(range(len(chairs)-1), key=lambda n: abs(n-abs(preferred_end)))
+    end_order = (1, 0) if preferred_end < 0 else (0, 1)
+    for ends in counts:
+        rows = [chairs[ends::2], chairs[ends+1::2], chairs[:min(ends, capacity)], chairs[capacity:ends]]
+        for end in (end_order if ends else (0,)):
+            group = [(table, 0, 0, 90 if vertical != (h > w) else 0)]
+            for side, row in enumerate(rows):
+                span = depth if side >= 2 else length
+                free = span - sum(sizes[key][0] for key in row)
+                if free < 0:
+                    break
+                used = 0
+                for i, key in enumerate(row):
+                    width, back, _ = sizes[key]
+                    along = used + round(free * (2*i+1) / (2*len(row)))
+                    used += width
+                    if side >= 2:
+                        # Both ends occupied: pull back the last seats for a 60 cm approach.
+                        distance = gap if side == 2 else 6
+                        positive = (end == 0) if side == 2 else (end == 1)
+                        x, angle = (length+distance, 90) if positive else (-back-distance, 270)
+                        y = along
+                    else:
+                        x = along
+                        y, angle = (depth+gap, 180) if side else (-back-gap, 0)
+                    if vertical:
+                        x, y, angle = y, x, (270-angle) % 360
+                    group.append((key, x, y, angle))
+            else:
+                yield group
+
+
+def _place_extras(apt, variant, plan, extras, bounds, deadline, doors, stride):
     left, bottom, right, top = bounds
     for item in extras:
         w, h = (n // 10 for n in item['size'])
@@ -70,6 +134,9 @@ def _place_extras(apt, variant, plan, extras, bounds, deadline):
                             (right-h, (bottom+top-w)//2, 90)):
             if monotonic() >= deadline:
                 return False
+            a, b = (h, w) if angle % 180 else (w, h)
+            if min(x, y) < 0 or doors & (geometry._rectangle(stride, a, b) << (x+y*stride)):
+                continue
             plan['items'].append(dict(id=item['id'], x=x*10, y=y*10, angle=angle))
             if geometry.validate(apt, variant, plan, partial=True)['valid']:
                 break
@@ -79,7 +146,7 @@ def _place_extras(apt, variant, plan, extras, bounds, deadline):
     return True
 
 
-def arrange_group(apt: dict, variant: str, changes: dict, deadline: float) -> dict | None:
+def arrange_group(apt: dict, variant: str, changes: dict, deadline: float, *, anchor=None, preferred_end=0) -> dict | None:
     group = identify_group(apt)
     if not group or monotonic() >= deadline:
         return None
@@ -94,16 +161,35 @@ def arrange_group(apt: dict, variant: str, changes: dict, deadline: float) -> di
         return None
 
     near = {w['items'][0] for w in apt['wishes'] if w['type'] == 'near_window' and windows}
+    door_zone = _door_space(apt, changes, layout.stride) if conference else 0
     best, score = None, -1
     for room, _ in sorted(layout.rooms, key=lambda r: -r[0].bit_count()):
         left, bottom, right, top = _bounds(room, layout.stride)
         vertical = top - bottom > right - left
+        if anchor:
+            vertical = (sizes[table][1] > sizes[table][0]) != bool(anchor['angle'] % 180)
         w, h = sorted(sizes[table][:2], reverse=not vertical)
+        doors = door_zone
+        if conference and variant == 'base' and not anchor:
+            across = (right-left if vertical else top-bottom) - min(w, h)
+            if across < 2 * (max(sizes[c][1] for c in chairs)+1) + 16:
+                # In a narrow existing room the entrance may only have a 60 cm landing.
+                doors = _door_space(apt, changes, layout.stride, compact=True)
         cx, cy = (left + right - w) // 2, (bottom + top - h) // 2
+        if anchor:
+            cx, cy = anchor['x']//10, anchor['y']//10
         # Leave the ends open for a 60 cm approach, or seat the odd chair at one end.
         options = [1] if len(chairs) % 2 else [0, 2]
-        groups = [_group(table, chairs, sizes, vertical, ends, gap)
-                  for gap in (1, 0, 6) for ends in options]
+        groups = []
+        if conference:
+            for gap in ((2, 1) if variant == 'remodel' else (1,)):
+                groups.extend(_seating(table, chairs, sizes, vertical, gap, preferred_end))
+        if not groups:
+            # Oversubscribed short tables cannot fit every seat within the edges.
+            groups = [_group(table, chairs, sizes, vertical, ends, gap)
+                      for gap in (1, 0, 6) for ends in options]
+        margin = 6 if anchor or (conference and variant == 'remodel') else 0
+        blocked = ~room | doors
         positions = [(x, y) for x in range(left, right - w + 1) for y in range(bottom, top - h + 1)]
         positions.sort(key=lambda p: (p[0] - cx)**2 + (p[1] - cy)**2)
         for x, y in positions:
@@ -117,10 +203,10 @@ def arrange_group(apt: dict, variant: str, changes: dict, deadline: float) -> di
                     if angle % 180:
                         a, b = b, a
                     u, v = x + dx, y + dy
-                    if u < left or v < bottom or u + a > right or v + b > top:
+                    if u < left+margin or v < bottom+margin or u+a > right-margin or v+b > top-margin:
                         break
                     mask = geometry._rectangle(layout.stride, a, b) << (u + v * layout.stride)
-                    if mask & ~room:
+                    if mask & blocked:
                         break
                     if id in near and geometry._near_window((u, v, u+a, v+b, mask), windows, layout, 0):
                         possible = True
@@ -129,7 +215,8 @@ def arrange_group(apt: dict, variant: str, changes: dict, deadline: float) -> di
                     if not possible:
                         continue
                     plan = {**changes, 'items': items}
-                    if extras and not _place_extras(apt, variant, plan, extras, (left, bottom, right, top), deadline):
+                    if extras and not _place_extras(apt, variant, plan, extras, (left, bottom, right, top),
+                                                    deadline, doors, layout.stride):
                         continue
                     report = geometry.validate(apt, variant, plan)
                     if report['valid']:

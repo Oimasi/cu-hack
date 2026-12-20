@@ -131,8 +131,9 @@ CLARIFY = '''Уточни данные для плана квартиры. То�
 входа (entry), существующие внутренние стены и проёмы (walls), список мебели (furniture).
 Для новой квартиры уточни число комнат и нужны ли перегородки. Для «много» и «мало» уточни количество,
 не принимай максимум за пожелание. Если фото несколько, это ракурсы одного пространства, не складывай предметы.
-Для перспективного фото уточни количество повторяющихся и частично скрытых предметов, например стульев.
-Не считай предметы из соседних помещений за стеклом. Для фотографии переговорной явно уточни размер общего стола.
+Для перспективного фото уточни масштаб по одному замеру (например, размер общего стола в переговорной),
+количество частично скрытых предметов по группам. Не считай мебель за стеклом в соседней комнате.
+Если непонятно, описывает человек текущее положение или просит перестановку, уточни это.
 Не переспрашивай известное, явно отсутствующее или доверенное тебе. Сохрани известные размеры и площадь.
 Если данных достаточно, запрос не о жилье или всё остальное доверено тебе, верни {"questions":[]}.
 Для каждого вопроса предложи ровно три разных конкретных варианта, совместимых с исходными данными.
@@ -144,7 +145,9 @@ ANSWERS = '''\nВ приложенном JSON ответы answer приорит
 
 STRICT = '''\nНе подбирай мебель и размеры самовольно. Если данных недостаточно, верни {"error":"missing_data"}.'''
 PHOTO_DRAFT = '''\nДля фото помещения или плана построй приблизительный черновик по визуальным пропорциям.
-Привяжи масштаб к замерам или видимой мебели. Оцени недостающие размеры и проёмы, перечисли оценки в warnings.
+«Стоит у окна» — факт для placements, не пожелание. «Хочу перенести к окну» — пожелание near_window,
+не меняй из-за него исходные placements. В wishes только явно запрошенные условия, иначе [].
+Для фото помещения не подбирай типовую мебель даже при отсутствии списка. Неизвестные окна и стены — [].
 Для постороннего изображения верни {"error":"not_apartment"}, не подменяй его типовой комнатой.'''
 ESTIMATES = '''\nРазрешено оценить все неизвестные параметры, даже не затронутые вопросами.
 Сохрани конкретные ответы, замеры и видимые предметы. Все допущения укажи в warnings.'''
@@ -175,11 +178,13 @@ def extract_with_warnings(source: Description) -> Extraction:
     if allowed:
         prompt += ESTIMATES
     tokens = 3000 if source.image else 2200
+    started = monotonic()
     obj = _request(source, prompt, timeout=25, tokens=tokens)
     retried = obj.get('error') == 'missing_data' and (bool(source.image) or allowed)
     if retried:
-        # 25 + 15 секунд на распознавание, ещё 10 на оба варианта расстановки.
-        obj = _request(source, prompt + RETRY, timeout=15, tokens=tokens)
+        # Из 45 секунд клиента оставляем 10 на расстановку и передачу результата.
+        remaining = max(1, int(35 - (monotonic() - started)))
+        obj = _request(source, prompt + RETRY, timeout=min(15, remaining), tokens=tokens)
         if obj.get('error') == 'missing_data':
             raise failure(422, 'missing_data', 'Не удалось определить контур даже приблизительно. '
                           'Укажите длину и ширину комнаты или приложите общий вид помещения.')
@@ -191,12 +196,15 @@ def extract_with_warnings(source: Description) -> Extraction:
         warnings = obj.pop('warnings', [])
         placements = obj.pop('placements', []) if source.image else []
         view = obj.pop('view', None) if source.image else None
+        known = obj.pop('known_openings', []) if source.image else []
+        if view not in (None, 'plan', 'perspective') or not isinstance(known, list) or not all(
+                isinstance(key, str) for key in known):
+            raise ValueError
         if warnings == [] and (retried or allowed or view == 'perspective' or (source.image and source.answers)):
             warnings.append('Размеры и положения без замеров приблизительны. Проверьте их перед покупкой мебели.')
         count = obj.pop('design_rooms', None)
         if view == 'perspective':
             from photo_scene import omit_decor, repair_openings, snap_scene
-            known = obj.pop('known_openings', [])
             rounded = snap_scene(obj, placements)
         apartment = Apartment(id=uuid4().hex, **obj)
         if view == 'perspective':
@@ -231,7 +239,7 @@ def _delegated(source: Description) -> bool:
 def clarify(source: Description) -> Clarification:
     if source.answers or _delegated(source):
         return Clarification(questions=[])
-    obj = _request(source, CLARIFY, timeout=10, tokens=900)
+    obj = _request(source, CLARIFY, timeout=20, tokens=900)
     try:
         return Clarification(**obj)
     except ValueError:
@@ -239,7 +247,7 @@ def clarify(source: Description) -> Clarification:
 
 
 def _request(source: Description, prompt: str, *, timeout: int, tokens: int) -> dict:
-    provider = os.getenv('METRAZH_PROVIDER', 'dslab')
+    provider = os.getenv('METRAZH_PROVIDER', 'cliproxy')
     keys = {'dslab': 'DSLAB_API_KEY', 'openai': 'OPENAI_API_KEY', 'cliproxy': 'CLIPROXY_API_KEY'}
     if provider not in keys:
         raise failure(503, 'unconfigured', 'Неизвестный сервис распознавания.')

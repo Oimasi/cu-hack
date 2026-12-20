@@ -1,6 +1,6 @@
 """Geometry of Metrazh v1: grid cells, walls on cell edges, and square passages."""
 
-from functools import lru_cache
+from functools import lru_cache, partial
 from typing import NamedTuple
 
 
@@ -227,7 +227,7 @@ def _apartment_layout(apartment, variant, plan):
     entry = _segment(apartment.get("entry"))
     windows = tuple(_segment(w) for w in _array(apartment.get("windows"), "windows"))
     original = {}
-    for wall in _array(apartment.get("walls"), "walls", 3):
+    for wall in _array(apartment.get("walls"), "walls", 12):
         if not isinstance(wall, dict) or not isinstance(wall.get("id"), str) or not wall["id"] or (
             wall["id"] in original or type(wall.get("load_bearing")) is not bool
         ):
@@ -406,8 +406,8 @@ def _wishes(apartment, boxes, windows, layout, occupied):
     return wishes
 
 
-def validate(apartment: dict, variant: str, plan: dict, *, partial: bool = False) -> dict:
-    """Return a Report for one variant. Only required-item absence is ignored in partial mode."""
+def validate(apartment: dict, variant: str, plan: dict, *, partial: bool = False, flexible: bool = False) -> dict:
+    """Partial allows missing items; flexible allows editing before the first wall change."""
     report = dict(valid=False, violations=[], wishes=[])
 
     def violation(code, items, message):
@@ -421,6 +421,8 @@ def validate(apartment: dict, variant: str, plan: dict, *, partial: bool = False
         ):
             raise _Invalid("structure", "Неверная структура квартиры или варианта")
         items = _array(plan["items"], "items", 14)
+        if flexible and variant == "remodel" and plan["remove"] == [] and plan["add"] == []:
+            variant = "base"
         layout, windows = _apartment_layout(apartment, variant, plan)
         catalog = _furniture(apartment)
         boxes, occupied = _placed(items, catalog, layout, violation, partial)
@@ -449,3 +451,6 @@ def validate(apartment: dict, variant: str, plan: dict, *, partial: bool = False
         code, message = error.args
         violation(code, [], message)
     return report
+
+
+validate_edit = partial(validate, flexible=True)

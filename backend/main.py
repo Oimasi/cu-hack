@@ -7,6 +7,7 @@ from pydantic import BaseModel
 
 from coordination import router as coordination_router
 from market import router as market_router
+from shares import router as shares_router
 from wish_language import router as wishes_router
 from commands import Command, Reply, execute
 from geometry import validate
@@ -24,6 +25,7 @@ app = FastAPI(
 )
 app.include_router(coordination_router)
 app.include_router(market_router)
+app.include_router(shares_router)
 app.include_router(wishes_router)
 
 
@@ -48,13 +50,13 @@ def solve(apartment: Apartment) -> Solution:
 def generate(selection: Selection) -> Generated:
     """Построить пример квартиры по списку мебели и рассчитать оба варианта."""
     apartment = generate_apartment(selection)
-    return Generated(apartment=apartment, **solve_apartment(apartment))
+    return Generated(apartment=apartment, **solve_apartment(apartment, flexible=True))
 
 
 @app.post('/api/validate')
-def check(request: Check) -> Report:
+def check(request: Check, flexible: bool = False) -> Report:
     """Проверить план после ручного редактирования."""
-    return Report(**validate(request.apartment.model_dump(), request.variant, request.plan.model_dump()))
+    return Report(**validate(request.apartment.model_dump(), request.variant, request.plan.model_dump(), flexible=flexible))
 
 
 @app.post('/api/edit')
@@ -84,7 +86,7 @@ def interpret_and_solve(source, emit=None):
     result = extract_with_warnings(source)
     apartment = result.apartment
     solution = solve_apartment(apartment, emit, photo=result.placements if source.image else None,
-                               warnings=result.warnings)
+                               warnings=result.warnings, flexible=True)
     return Interpretation(apartment=apartment, **solution, warnings=[
         *result.warnings,
         'Это черновик. Проверьте габариты, расположение проёмов и несущие стены по обмерам.'
@@ -96,14 +98,14 @@ EVENTS = {200: {'description': 'Построчный поток событий �
 
 
 @app.post('/api/solve/stream', response_class=StreamingResponse, responses=EVENTS)
-def solve_stream(apartment: Apartment):
-    return stream(lambda emit: Solution(**solve_apartment(apartment, emit)).model_dump())
+def solve_stream(apartment: Apartment, flexible: bool = False):
+    return stream(lambda emit: Solution(**solve_apartment(apartment, emit, flexible=flexible)).model_dump())
 
 
 @app.post('/api/generate/stream', response_class=StreamingResponse, responses=EVENTS)
 def generate_stream(selection: Selection):
     apartment = generate_apartment(selection)
-    return stream(lambda emit: Generated(apartment=apartment, **solve_apartment(apartment, emit)).model_dump())
+    return stream(lambda emit: Generated(apartment=apartment, **solve_apartment(apartment, emit, flexible=True)).model_dump())
 
 
 @app.post('/api/interpret/stream', response_class=StreamingResponse, responses=EVENTS)

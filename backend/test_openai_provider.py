@@ -33,7 +33,7 @@ def test_responses(monkeypatch, source, image):
         data = json.loads(request.data)
         assert data['model'] == 'gpt-6.3-astra' and data['reasoning'] == {'effort': 'low'}
         assert data['text']['format']['type'] == 'json_object' and not data['store']
-        assert data['max_output_tokens'] == 900 and timeout == 10
+        assert data['max_output_tokens'] == 900 and timeout == 20
         parts = [{'type': 'input_text', 'text': source.text}]
         if image:
             parts.append({'type': 'input_image', 'image_url': image})
@@ -53,8 +53,12 @@ def test_invalid_plan(monkeypatch, source, args):
     assert error.value.status_code == 502
 
 
-def test_local_gateway(monkeypatch, source):
-    monkeypatch.setenv('METRAZH_PROVIDER', 'cliproxy')
+@pytest.mark.parametrize('provider', [None, 'cliproxy'])
+def test_local_gateway(monkeypatch, source, provider):
+    if provider is None:
+        monkeypatch.delenv('METRAZH_PROVIDER')
+    else:
+        monkeypatch.setenv('METRAZH_PROVIDER', provider)
     monkeypatch.setenv('CLIPROXY_API_KEY', 'local-only')
 
     def reply(request, **kwargs):
@@ -74,6 +78,25 @@ def test_local_gateway(monkeypatch, source):
     with pytest.raises(HTTPException) as error:
         interpret.clarify(source)
     assert error.value.status_code == 503
+
+
+def test_default_gateway_drawing(monkeypatch, source):
+    monkeypatch.delenv('METRAZH_PROVIDER')
+    monkeypatch.setenv('CLIPROXY_API_KEY', 'local-only')
+    image = 'data:image/jpeg;base64,/9j/'
+    plan = dict(name='Комната', outline=[[0, 0], [300, 0], [300, 300], [0, 300]],
+                entry=[200, 0, 280, 0], windows=[], walls=[], wishes=[],
+                furniture=[dict(id='D', name='Стол', size=[100, 60], required=True)])
+
+    def reply(request, **kwargs):
+        assert request.full_url == 'http://127.0.0.1:18317/v1/responses'
+        data = json.loads(request.data)
+        assert data['model'] == 'gpt-6.3-astra' and data['reasoning'] == {'effort': 'low'}
+        assert {'type': 'input_image', 'image_url': image} in data['input'][0]['content']
+        return response(json.dumps(dict(plan, view='plan', known_openings=['entry'])))
+
+    monkeypatch.setattr(interpret, 'urlopen', reply)
+    assert interpret.extract(interpret.Description(image=image)).model_dump(exclude={'id'}) == plan
 
 
 def test_audit_respects_gateway(monkeypatch, source):
@@ -111,7 +134,7 @@ def test_shared_limit(monkeypatch, source):
         with pytest.raises(HTTPException) as error:
             interpret.extract(source)
         assert error.value.status_code == 502 and 'fake-secret' not in str(error.value.detail)
-    monkeypatch.delenv('METRAZH_PROVIDER')
+    monkeypatch.setenv('METRAZH_PROVIDER', 'dslab')
     with pytest.raises(HTTPException) as error:
         interpret.extract(source)
     assert error.value.status_code == 429

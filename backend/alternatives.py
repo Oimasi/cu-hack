@@ -3,7 +3,7 @@ from random import Random
 from time import monotonic
 
 from facing import orient
-from geometry import validate
+from geometry import validate_edit as validate
 from solver import SIDE, STEP, _Floor, _role, _shift_intersection
 
 

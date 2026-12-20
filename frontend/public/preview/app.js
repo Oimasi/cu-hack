@@ -10,6 +10,7 @@ import {updateEstimate} from './estimate.js'
 import {updateProposal} from './proposal.js'
 import {updateRedraw} from './redraw.js'
 import {reviewPlan} from './review-plan.js'
+import {setupCollection,unsaved} from './collection.js'
 
 const $=s=>document.querySelector(s), variants=['base','remodel'], names=['Без перепланировки','Перепланировка']
 let jobs=[],active,controller,selected,zoom=100,drag,busy=false
@@ -17,7 +18,7 @@ const current=()=>active?.live||active?.work
 const sourceFor=(v,data=current())=>v==='base'&&active?.original?active.original:data
 const phone=mobile({move,finish:clearSelection,
  undo(step){selected={v:step.v,i:step.i};Object.assign(active.work.result[step.v].items[step.i],step.pose);check(step.v)},
- dirty:()=>jobs.some(j=>j.dirty),changed:()=>active?.dirty,dragging:()=>!!drag})
+ dirty:()=>jobs.some(unsaved),changed:()=>active?.dirty,dragging:()=>!!drag})
 const label=j=>j.error?'Ошибка':j.phase||(!j.work?'В очереди':j.original.result.base.reason||j.work.result.remodel.reason?'Есть отказ':'Готово')
 const message=e=>e.name==='TimeoutError'?'Сервер не ответил за 60 секунд':e.name==='TypeError'?'Не удалось получить данные сервера':e.message
 
@@ -80,7 +81,7 @@ async function run(list,edited){
  const {signal}=controller;busy=true
  for(const j of list){
   const a=edited||j.input
-  const endpoint=j.original?'solve':j.endpoint||'solve'
+  const endpoint=j.original?'custom':j.endpoint||'solve'
   j.phase='Подключение';j.error='';j.retry=a;j.live={a:j.original&&a,result:{},reports:{}}
   if(active===j){selected=drag=null;render()}progress()
   try{
@@ -116,16 +117,22 @@ async function start(file,endpoint,body){
    const batch=endpoint?{version:1,unit:'cm',grid:10,apartments:[body]}:file?JSON.parse((await file.text()).replace(/^\uFEFF/,'')):await (await fetch('/docs/Metrazh_Start_Data/batch.json',{signal:AbortSignal.timeout(8000)})).json()
   const a=batch.apartments
    if(!endpoint&&(batch.version!==1||batch.unit!=='cm'||batch.grid!==10||!Array.isArray(a)||!a.length||a.length>10||a.some(x=>typeof x?.id!=='string'||!x.id.trim())||new Set(a.map(x=>x.id)).size!==a.length))throw Error('Нужен batch.json версии 1: от 1 до 10 квартир с разными ID, сетка 10 см.')
-   home.hide()
-   try{localStorage.setItem('metrazh.session',JSON.stringify(batch))}catch{}
+  try{
+   if(endpoint)localStorage.removeItem('metrazh.session')
+   else localStorage.setItem('metrazh.session',JSON.stringify(batch))
+  }catch{}
+  begin(a.map(input=>({input,endpoint,source:file?.name||''})))
+  choose(jobs[file?0:Math.min(1,jobs.length-1)]);await run(jobs)
+  }catch(e){const msg=e instanceof SyntaxError?'Не удалось прочитать JSON. Проверьте файл.':message(e);$('#notice').textContent=msg;throw Error(msg)}
+}
+function begin(list){
+  home.hide()
   controller?.abort();controller=new AbortController();$('#notice').textContent=''
-    jobs=a.map(input=>({input,endpoint,source:file?.name||''}))
+  jobs=list;busy=false
   $('#apartments').hidden=jobs.length<2
   $('nav').replaceChildren(...jobs.map(j=>{
     const b=document.createElement('button');b.innerHTML='<span></span><small></small>';b.onclick=()=>choose(j);return b
   }))
-  choose(jobs[file?0:Math.min(1,jobs.length-1)]);await run(jobs)
-  }catch(e){const msg=e instanceof SyntaxError?'Не удалось прочитать JSON. Проверьте файл.':message(e);$('#notice').textContent=msg;throw Error(msg)}
 }
 $('#open').onclick=()=>$('#file').click()
 $('#file').onchange=e=>{if(e.target.files.length)start(e.target.files[0]);e.target.value=''}
@@ -198,7 +205,7 @@ function render(enter=false){
  const focus=document.activeElement.closest('.item')
  const focusKey=focus&&[focus.closest('article').dataset.v,focus.dataset.i]
  const data=current(),a=data?.a,three=document.body.dataset.mode==='3d'
- $('h1').textContent=a?.name||active.input.name||active.input.id||(active.endpoint==='interpret'?'Распознаём план…':'Строим квартиру…')
+ $('h1').textContent=active.title||a?.name||active.input.name||active.input.id||(active.endpoint==='interpret'?'Распознаём план…':'Строим квартиру…')
  if(!a){$('main').innerHTML=active.error?'План недоступен':'<div class="loading" role="status" aria-label="Расчёт плана" aria-busy="true"></div>';$('#reports').replaceChildren();$('#area').textContent='';tools();return}
  const area=Math.abs(a.outline.reduce((sum,[x,y],j)=>{const [u,v]=a.outline[(j+1)%a.outline.length];return sum+x*v-y*u},0))/20000
  $('#area').textContent=`${active.endpoint||jobs.length>1?'':a.id+' · '}${area.toLocaleString('ru-RU')} м²${active.dirty?' · Черновик':''}`
@@ -400,6 +407,26 @@ newProject.id='new-project'
 newProject.textContent='Новый проект'
 newProject.onclick=()=>home.show()
 $('#save').after(newProject)
+setupCollection(()=>active,({title,data,received})=>{
+ if(jobs.some(unsaved)&&!confirm('Закрыть текущие проекты? Несохранённые правки будут потеряны.'))return false
+ const {original,work,appearances,wallColor}=data
+ const savedData=JSON.stringify(data),dirty=!!wallColor||!!Object.keys(appearances).length||JSON.stringify(original)!==JSON.stringify(work)
+ original.reports={};work.reports={};work.appearances=appearances;work.wallColor=wallColor
+ const job={input:original.a,original,work,title,received,dirty,savedData}
+ try{localStorage.removeItem('metrazh.session')}catch{}
+ begin([job]);choose(job)
+ if(location.hash.startsWith('#plan='))history.replaceState(null,'',location.pathname+location.search)
+ const {signal}=controller
+ for(const [state,v] of [[original,'base'],[original,'remodel'],[work,'remodel']]){
+  const p=state.result[v]
+  if(p.reason)continue
+  validate(state.a,v,p,signal).then(report=>{
+   if(!signal.aborted&&!state.checks?.[v])state.reports[v]=report
+  }).catch(()=>{(state.fail??={})[v]='Не удалось проверить план.'}).finally(()=>{
+   if(active===job&&!signal.aborted){render();view.report(v)}
+  })
+ }
+})
 
 const menus=document.querySelectorAll('details.dropdown')
 function closeMenu(menu){
@@ -423,7 +450,7 @@ document.addEventListener('click',e=>{
 },true)
 
 // Восстановление после перезагрузки
-try{const saved=localStorage.getItem('metrazh.session');if(saved)start(new File([saved],'batch.json',{type:'application/json'})).catch(()=>{localStorage.removeItem('metrazh.session')})}catch{}
+try{const saved=localStorage.getItem('metrazh.session');if(saved&&!location.hash.startsWith('#plan='))start(new File([saved],'batch.json',{type:'application/json'})).catch(()=>{localStorage.removeItem('metrazh.session')})}catch{}
 // Клик по названию: спросить, что сделать с текущим проектом
 {
  const dlg=document.createElement('dialog');dlg.id='leave'
