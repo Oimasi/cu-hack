@@ -1,4 +1,5 @@
 import json
+import os
 from io import BytesIO
 from urllib.error import HTTPError
 
@@ -36,6 +37,7 @@ def test_responses(monkeypatch, source, image):
         parts = [{'type': 'input_text', 'text': source.text}]
         if image:
             parts.append({'type': 'input_image', 'image_url': image})
+        parts.append({'type': 'input_text', 'text': 'Ответь только в формате JSON.'})
         assert data['input'] == [{'role': 'user', 'content': parts}]
         return response('{"questions":[]}')
 
@@ -60,6 +62,10 @@ def test_local_gateway(monkeypatch, source):
         assert request.get_header('Authorization') == 'Bearer local-only'
         data = json.loads(request.data)
         assert data['model'] == 'gpt-6.3-astra' and data['reasoning']['effort'] == 'low'
+        assert data['input'][0]['content'] == [
+            {'type': 'input_text', 'text': source.text},
+            {'type': 'input_text', 'text': 'Ответь только в формате JSON.'},
+        ]
         return response('{"questions":[]}')
 
     monkeypatch.setattr(interpret, 'urlopen', reply)
@@ -68,6 +74,24 @@ def test_local_gateway(monkeypatch, source):
     with pytest.raises(HTTPException) as error:
         interpret.clarify(source)
     assert error.value.status_code == 503
+
+
+def test_audit_respects_gateway(monkeypatch, source):
+    import audit_sol
+
+    monkeypatch.setenv('METRAZH_PROVIDER', 'cliproxy')
+    monkeypatch.setenv('CLIPROXY_API_KEY', 'local-only')
+    monkeypatch.setenv('DSLAB_MODEL', 'unchanged')
+
+    def reply(request, **kwargs):
+        assert request.full_url == 'http://127.0.0.1:18317/v1/responses'
+        data = json.loads(request.data)
+        assert data['model'] == 'gpt-6.3-astra' and data['reasoning'] == {'effort': 'low'}
+        return response('{"issues":[]}')
+
+    monkeypatch.setattr(interpret, 'urlopen', reply)
+    assert audit_sol.audit(source.text, {}, 10) == []
+    assert os.environ['DSLAB_MODEL'] == 'unchanged'
 
 
 def test_no_fallback(monkeypatch, source):

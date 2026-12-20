@@ -10,12 +10,18 @@ const line=(d,c=ink,w=2,extra='')=>`<path d="${d}" stroke="${c}" stroke-width="$
 const repeat=(n,f)=>Array.from({length:n},(_,i)=>f(i)).join('')
 function item(a,{id,x,y,angle},index,bad,chosen,after,finish){
  const {size:[w,h],name}=a.furniture.find(f=>f.id===id)
- const kind=meetingKind(name)||[[/односпал/i,'S'],[/кроват/i,'B'],[/кресл/i,'A'],[/стул|стуль/i,'officeChair'],[/диван/i,'C'],[/обед|кухонный стол/i,'T'],[/стол/i,'D'],[/пианино|фортепиано/i,'P'],[/стеллаж|полк/i,'R'],[/комод|тумб/i,'K']].find(([re])=>re.test(name))?.[1]
+ const kind=meetingKind(name)||[[/банкетк/i,'booth'],[/барный стул/i,'barSeat'],[/барная стойка|стойка (выдачи|хостес)/i,'counter'],[/односпал/i,'S'],[/кроват/i,'B'],[/кресл/i,'A'],[/стул|стуль/i,'officeChair'],[/диван/i,'C'],[/обед|кухонный стол/i,'T'],[/стол/i,'D'],[/пианино|фортепиано/i,'P'],[/стеллаж|полк/i,'R'],[/комод|тумб/i,'K']].find(([re])=>re.test(name))?.[1]
  const [bw,bh]=({S:[90,200],B:[160,200],A:[80,80],C:[200,90],T:[140,80],D:[Math.max(120,w),60],P:[150,70],R:[90,40],K:[100,50]})[kind]||[Math.max(30,w),Math.max(30,h)]
  function draw(w,h){
  const tint=finish?.hex,wood=tint||'#d8b792'
  let s=rect(2,2,w-4,h-4,wood,4)
  switch(kind){
+ case 'booth':
+  return rect(1,1,w-2,h-2,tint||'#23594e',6)+repeat(2,i=>rect(3+i*(w-6)/2,14,(w-6)/2,h-16,tint?'#ffffff33':'#82a99c',6))+rect(1,1,w-2,12,tint||'#23594e',5)
+ case 'barSeat':
+  return rect(4,4,w-8,h-6,tint||'#65988b',10)+rect(2,1,w-4,9,wood,4)
+ case 'counter':
+  return rect(1,1,w-2,h-2,tint||'#eee6d6',4)+rect(2,h-8,w-4,6,wood,2)+rect(w*.1,h*.2,w*.25,h*.42,'#526065',3)
  case 'conference':{
  const length=Math.min(56,Math.max(w,h)*.3),depth=Math.min(12,Math.min(w,h)*.2)
  return rect(1,1,w-2,h-2,finish?.hex||'#fffefa',Math.min(w,h)*.22)+

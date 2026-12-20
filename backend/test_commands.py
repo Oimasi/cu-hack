@@ -25,6 +25,24 @@ def edit(monkeypatch, body, **intent):
     return TestClient(app).post('/api/edit', json=body)
 
 
+def test_confirm_last_suggestion(monkeypatch):
+    turn = dict(request='Переставь диван', reply='Поставить его в другую комнату?')
+    body = dict(example(), text='да', history=[turn])
+
+    def request(source, prompt, **kwargs):
+        data = json.loads(source.text)
+        assert data['history'] == [turn] and data['text'] == 'да'
+        assert data['furniture']['2']['x'] == 700
+        return dict(action='scene', moves=[dict(item=2, x=100, y=140, angle=0)])
+
+    monkeypatch.setattr(interpret, '_request', request)
+    client = TestClient(app)
+    result = client.post('/api/edit', json=body)
+    assert result.status_code == 200 and result.json()['report']['valid']
+    assert result.json()['plan']['items'][1]['x'] < 350
+    assert client.post('/api/edit', json=dict(body, history=[turn]*5)).status_code == 422
+
+
 @pytest.mark.parametrize('index,text', [(0, 'Больше места!'), (1, 'хочу посвободнее'), (2, 'тесно')])
 def test_space_after_ask(monkeypatch, index, text):
     batch = Path(__file__).parents[1] / 'docs/Metrazh_Start_Data/batch.json'

@@ -93,3 +93,52 @@ def test_build_with_answers(client, monkeypatch):
         assert data['apartment']['entry'] == plan['entry']
         assert data['apartment']['outline'] == plan['outline']
     assert len(interpret._calls) == 2
+
+
+@pytest.mark.parametrize('extra', [
+    {'image': 'data:image/jpeg;base64,/9j/'},
+    {'image': 'data:image/jpeg;base64,/9j/', 'allow_estimates': True},
+    {'allow_estimates': True},
+    {'answers': [ANSWER, dict(id='size', question='Размер?', answer='Не знаю, выбери сама')]},
+    {'text': 'Комната, остальное выбери сама'},
+])
+def test_estimated_draft(client, monkeypatch, extra):
+    body = {'text': 'Комната, стол 120×60 см', 'answers': [ANSWER], **extra}
+    prompts = []
+
+    def build(request, *, timeout):
+        system, user = json.loads(request.data)['messages']
+        parts = user['content']
+        assert parts[0]['text'] == body['text']
+        assert json.loads(parts[-1]['text'])['answers'] == body['answers']
+        if 'image' in body:
+            assert parts[1]['image_url']['url'] == body['image']
+            assert 'визуальным пропорциям' in system['content']
+        assert 'только по этому вопросу' not in system['content']
+        prompts.append(system['content'])
+        if len(prompts) == 1:
+            assert timeout <= 25
+            return reply({'error': 'missing_data'})
+        assert 0 < timeout <= 15 and prompts[1] != prompts[0]
+        return reply(dict(name='Комната', outline=[[0, 0], [400, 0], [400, 400], [0, 400]],
+                          entry=[150, 0, 240, 0], windows=[], walls=[], wishes=[],
+                          furniture=[dict(id='D', name='Стол', size=[120, 60], required=True)]))
+
+    monkeypatch.setattr(interpret, 'urlopen', build)
+    result = client.post('/api/interpret', json=body).json()
+    assert len(prompts) == 2
+    assert result['apartment']['furniture'][0]['size'] == [120, 60]
+    assert any('приблизительн' in note for note in result['warnings'])
+
+
+@pytest.mark.parametrize('extra, code, calls', [
+    ({}, 'missing_data', 1),
+    ({'allow_estimates': True}, 'missing_data', 2),
+    ({'image': 'data:image/jpeg;base64,/9j/', 'allow_estimates': True}, 'not_apartment', 1),
+])
+def test_no_fabricated_plan(client, monkeypatch, extra, code, calls):
+    monkeypatch.setattr(interpret, 'urlopen', lambda *a, **kw: reply({'error': code}))
+    response = client.post('/api/interpret', json={'text': 'Комната', 'answers': [ANSWER], **extra})
+    assert response.status_code == 422
+    assert response.json()['detail']['code'] == code
+    assert len(interpret._calls) == calls

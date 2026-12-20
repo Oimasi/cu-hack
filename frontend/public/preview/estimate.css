@@ -11,6 +11,13 @@
 #estimate .est-summary>div{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 #estimate .est-summary b{font-size:18px;margin-left:auto}
 #estimate [data-left]{font-weight:600}
+#estimate [data-parts]{white-space:pre-line}
+#estimate .est-item{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 10px;border-top:1px solid var(--line);padding:10px 0;font-size:14px;overflow-wrap:anywhere}
+#estimate .est-item strong{color:var(--accent);margin:0 0 0 auto;font-size:15px;letter-spacing:normal}
+#estimate .est-item small{width:100%;font-size:13px}
+#estimate .est-item label{margin:0;gap:6px;min-height:44px;cursor:pointer}
+#estimate .est-item input{width:106px;flex:none}
+#estimate .est-item input[type=checkbox]{width:20px;height:20px;min-height:0;cursor:pointer;accent-color:var(--accent)}
 #estimate [data-mark]{width:100%;white-space:normal}
 #estimate [data-balance]:empty{display:none}
 #estimate input{min-width:0}

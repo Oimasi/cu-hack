@@ -10,7 +10,7 @@ def example():
     groups = [('Обеденный стол', [140, 80]), ('Банкетка', [140, 60]), ('Банкетка', [140, 60])] * 3
     furniture = groups + [('Барная стойка', [260, 80]), ('Барный стул', [60, 50]),
                           ('Барный стул', [60, 50]), ('Стойка хостес', [100, 60]), ('Стойка выдачи', [200, 60])]
-    return dict(id='edited', name='Ресторан', outline=[[0, 0], [740, 0], [740, 1010], [0, 1010]],
+    return dict(id='edited', name='Ресторан', outline=[[0, 0], [740, 0], [740, 1050], [0, 1050]],
                 windows=[[0, 600, 0, 720]], entry=[300, 0, 420, 0],
                 walls=[dict(id='service', line=[0, 750, 740, 750], door=[30, 750, 120, 750], load_bearing=False)],
                 furniture=[dict(id=f'F{i}', name=name, size=size.copy(), required=True)
@@ -48,7 +48,27 @@ def test_restaurant():
         assert before['valid'] and after['valid']
         assert sum(not w['met'] for w in before['wishes']) == 1
         assert all(w['met'] for w in after['wishes'])
-        assert distance(apt, 'base', base) - distance(apt, 'remodel', remodel) == 540
+        assert distance(apt, 'base', base) == 1380
+        assert distance(apt, 'remodel', remodel) == 840
+        for plan, wall in [(base, apt['walls'][0]), (remodel, remodel['add'][0])]:
+            items = {i['id']: i for i in plan['items']}
+            x1, y, x2, _ = wall['door']
+            assert y + abs(x2 - x1) + 20 <= items['F14']['y'] == 900
+            assert apt['outline'][2][1] - items['F14']['y'] - 60 >= 90
+            for n in (1, 4, 7):
+                left, table, right = (items[f'F{k}'] for k in (n+1, n, n+2))
+                assert left['x'] + 60 < table['x'] < table['x'] + 80 < right['x']
+                assert left['y'] == table['y'] == right['y']
+                assert (left['angle'], right['angle']) == (270, 90)
+            for stool in (items['F11'], items['F12']):
+                assert stool['angle'] == 270 and stool['x'] + 50 < items['F10']['x']
+                assert items['F10']['y'] <= stool['y'] <= items['F10']['y'] + 260 - 60
+
+
+def test_short_service_room():
+    apt = example()
+    apt['outline'][2][1] = apt['outline'][3][1] = 1010
+    assert best(apt, 'remodel') is None
 
 
 def test_edits():

@@ -42,30 +42,19 @@ function catalog(a,next,plan,resized){
  return old.size?null:{...a,furniture:[...a.furniture.map(f=>resized.has(f.id)?{...f,size:resized.get(f.id)}:f),...added]}
 }
 
-export function setupCommand({phone,variants,names,message,editing,changeVariant,applied,describe}){
+export function setupCommand({phone,message,editing,changeVariant,applied}){
  const form=document.createElement('form')
  form.id='command';form.hidden=true
  form.innerHTML=`<div>
   <span class="spark" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.5l1.9 5.6 5.6 1.9-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.9zM19 15l.9 2.1 2.1.9-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></svg></span>
-  <select hidden aria-label="Вариант для правки">${variants.map((v,i)=>`<option value="${v}">${names[i]}</option>`).join('')}</select>
   <input aria-label="Что изменить?" placeholder="Что изменить?" aria-describedby="command-hint" maxlength="800" autocomplete="off" required>
   <button type="button" aria-label="Надиктовать правку" title="Надиктовать правку"><svg width="21" height="21" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2m-7 7v4m-4 0h8"/></svg></button>
   <button class="primary" aria-label="Применить правку" title="Применить правку"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button>
  </div><span id="command-hint" role="status"></span>`
  document.querySelector('#tools').after(form)
- const [select,input,mic,send]=form.elements,status=form.querySelector('#command-hint')
- // Правка относится к плану, по которому кликнули последним; выбранный план мягко подсвечен.
- function target(){
-  input.placeholder=matchMedia('(max-width:640px)').matches?'Что изменить? Напишите или скажите':select.value==='base'?'Что изменить без перепланировки? Например, «поставь стол у окна»':'Что изменить в перепланировке? Например, «поставь стол у окна»'
- }
- document.querySelector('main').addEventListener('pointerdown',e=>{
-  const v=e.target.closest('article[data-v]')?.dataset.v,opt=v&&select.querySelector(`[value=${v}]`)
-  if(!opt||opt.disabled||select.value===v||!job?.work)return
-  select.value=v;drafts.get(job.work).variant=v
-  const next=drafts.get(job.work)[v]??={text:''}
-  if(next!==draft){const old=rec;rec=null;old?.abort();draft=next;paint()}
-  target()
- })
+ const [input,mic,send]=form.elements,status=form.querySelector('#command-hint')
+ const variant='remodel'
+ input.placeholder='Что изменить? Например, «больше места»'
  const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition
  mic.hidden=!Recognition
  const drafts=new WeakMap()
@@ -78,44 +67,29 @@ export function setupCommand({phone,variants,names,message,editing,changeVariant
   mic.setAttribute('aria-pressed',!!rec)
   status.classList.toggle('warning',!!draft.error)
   status.textContent=rec?'Слушаю…':draft.pending?'Проверяем правку…':draft.error||draft.message||''
-  if(!rec&&!draft.pending&&!draft.error)for(const {label,hex} of draft.swatches||[]){
-   const chip=document.createElement('span')
-   chip.style.setProperty('--swatch',hex);chip.textContent=`${label}: ${hex}`;status.append(chip)
-  }
  }
  function update(j){
   job=j
   const work=j.live?null:j.work
-  for(const opt of select.options)opt.disabled=!Array.isArray(work?.result[opt.value]?.items)
-  const first=[...select.options].find(o=>!o.disabled)
-  form.hidden=!first
+  form.hidden=!Array.isArray(work?.result.remodel?.items)
   let next
-  if(first){
-   if(!drafts.has(work))drafts.set(work,{})
-   const state=drafts.get(work)
-   const remodel=select.querySelector('[value=remodel]')
-   const v=phone.variant()||state.variant||(remodel&&!remodel.disabled?'remodel':first.value)
-   select.value=state.variant=select.querySelector(`[value=${v}]`).disabled?first.value:v
-   next=state[select.value]??={text:''}
+  if(!form.hidden){
+   if(!drafts.has(work))drafts.set(work,{text:'',history:[]})
+   next=drafts.get(work)
   }
   if(next!==draft){
    const old=rec;rec=null;old?.abort()
    draft=next
    if(draft)paint()
   }
-  requestAnimationFrame(target)
  }
- select.onchange=()=>{
-  drafts.get(job.work).variant=select.value
-  changeVariant(select.value)
- }
- input.oninput=()=>{draft.text=input.value;paint()}
+ input.oninput=()=>{draft.text=input.value;draft.message=draft.error='';paint()}
  mic.onclick=()=>{
   if(rec){rec.stop();return}
   try{
    const r=rec=new Recognition()
    r.lang='ru-RU'
-   r.onresult=e=>{if(rec===r)draft.text=[draft.text,e.results[0][0].transcript].join(' ').trim()}
+   r.onresult=e=>{if(rec===r)draft.text=[draft.text,e.results[0][0].transcript].join(' ').trim().slice(0,800)}
    r.onerror=()=>{if(rec===r)draft.error='Не удалось распознать речь. Введите правку текстом.'}
    r.onend=()=>{if(rec===r){rec=null;paint()}}
    draft.error='';r.start()
@@ -125,9 +99,13 @@ export function setupCommand({phone,variants,names,message,editing,changeVariant
  form.onsubmit=async e=>{
   e.preventDefault()
   if(send.disabled||editing())return
-  const j=job,work=j.work,d=draft,variant=select.value,text=d.text,check=work.checks?.[variant]
+  const j=job,work=j.work,d=draft,text=d.text,check=work.checks?.[variant]
   if(phone.variant()&&phone.variant()!==variant)changeVariant(variant)
-  const payload=()=>JSON.stringify({text:text.trim(),apartment:work.a,variant,plan:work.result[variant]})
+  const payload=()=>JSON.stringify({text:text.trim(),history:d.history,apartment:work.a,variant,plan:work.result[variant]})
+  function remember(reply){
+   d.history=[...d.history,{request:text.trim(),reply:reply.slice(0,500)}].slice(-4)
+   if(d.text===text)d.text=''
+  }
   const body=payload()
   const finishes=()=>JSON.stringify([work.wallColor,work.appearances])
   const initial=finishes()
@@ -145,14 +123,15 @@ export function setupCommand({phone,variants,names,message,editing,changeVariant
    const paints=color==null?colors:[color,...colors]
    if(plan===null&&!paints.length){
     if(apartment!=null||estimate&&commands.length)throw invalid
-    if(estimate){openEstimate();if(d.text===text)d.text=''}
+    if(estimate)openEstimate()
+    if(estimate||data.message.trim().endsWith('?'))remember(data.message)
     d.message=data.message;return
    }
    const resized=new Map(),a=apartment==null?work.a:catalog(work.a,apartment,plan,resized)
    if(!a||estimate||(!plan&&commands.length)||(plan!==null&&!valid(plan,report,a,variant)))throw invalid
    const previous=work.result[variant],before=previous.items,after=plan?.items??before
    const byId=new Map(after.map(i=>[i.id,i])),old=new Map(before.map(i=>[i.id,i]))
-   const palette=new Map(),changes=[]
+   const palette=new Map()
    for(const paint of paints){
     const {id,hex}=paint||{}
     if(typeof hex!=='string'||!/^#[\da-f]{6}$/i.test(hex)||id!==null&&!byId.has(id))throw invalid
@@ -160,23 +139,16 @@ export function setupCommand({phone,variants,names,message,editing,changeVariant
    }
    for(const [id,hex] of palette){
     const current=id===null?work.wallColor??'#f1ece2':work.appearances?.[id]?.hex
-    if(current?.toUpperCase()!==hex)d.swatches.push({id,hex,label:id===null?'Стены':describe(a,id)})
+    if(current?.toUpperCase()!==hex)d.swatches.push({id,hex})
    }
-   const point=i=>`(${i.x}, ${i.y})`
-   for(const i of after){
-    const f=a.furniture.find(f=>f.id===i.id),prev=old.get(i.id),name=describe(a,i.id)
-    if(!prev)changes.push(`Добавлено: ${name}, ${f.size.join(' × ')} см в ${point(i)}`)
-    else{
-     if(i.x!==prev.x||i.y!==prev.y)changes.push(`${name}: ${point(prev)} → ${point(i)} см`)
-     if(i.angle!==prev.angle)changes.push(`${name}: ${prev.angle}° → ${i.angle}°`)
-     if(resized.has(i.id))changes.push(`${name}: ${f.size.join(' × ')} см`)
-    }
-   }
-   for(const i of before)if(!byId.has(i.id))changes.push(`Убрано: ${describe(a,i.id)}`)
-   if(plan&&variant==='remodel'&&['add','remove'].some(k=>JSON.stringify(plan[k])!==JSON.stringify(previous[k])))changes.push('Изменены перегородки')
-   if(!changes.length&&!d.swatches.length){d.message='Без изменений. Расстановка и цвета остались прежними.';return}
+   const added=after.filter(i=>!old.has(i.id)).length
+   const changed=added||resized.size||before.some(i=>{
+    const next=byId.get(i.id)
+    return !next||i.x!==next.x||i.y!==next.y||i.angle!==next.angle
+   })||plan&&variant==='remodel'&&['add','remove'].some(k=>JSON.stringify(plan[k])!==JSON.stringify(previous[k]))
+   if(!changed&&!d.swatches.length){d.message='Без изменений';return}
    // История ручных перемещений на телефоне хранит индексы, а не id.
-   if(changes.length){
+   if(changed){
     if(before.every(i=>byId.has(i.id)))plan.items=[...before.map(i=>byId.get(i.id)),...after.filter(i=>!old.has(i.id))]
     else{
      j.work={...work}
@@ -188,8 +160,10 @@ export function setupCommand({phone,variants,names,message,editing,changeVariant
     work.result[variant]=plan;work.reports[variant]=report
    }
    j.dirty=true
-   if(d.text===text)d.text=''
-   d.message=changes.join(' · ')||'Изменены цвета:'
+   remember(data.message)
+   d.message=added?'Мебель добавлена':changed?'Расстановка обновлена':'Цвет изменён'
+   const confirmation=d.message
+   setTimeout(()=>{if(d.message===confirmation&&!d.pending){d.message='';if(d===draft)paint()}},3000)
    applied(j,variant,d.swatches,resized)
   }catch(err){d.error=message(err)}
   finally{d.pending=false;if(d===draft)paint()}

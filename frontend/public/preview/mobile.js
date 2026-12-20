@@ -19,7 +19,7 @@ export function mobile({move,finish,undo,dirty,changed,dragging}){
  narrow.addEventListener('change',layout)
  // SVG groups don't consistently suppress native scrolling. Keep empty canvas pannable.
  main.addEventListener('touchstart',e=>{
-  if(narrow.matches&&e.cancelable&&e.target.closest('.item'))e.preventDefault()
+  if(narrow.matches&&variant==='remodel'&&e.cancelable&&e.target.closest('.item'))e.preventDefault()
  },{passive:false})
  function toggle(id,open){
   document.body.classList.toggle(id+'-open',open)
@@ -36,7 +36,7 @@ export function mobile({move,finish,undo,dirty,changed,dragging}){
  }
  $('#plans').onclick=e=>{const before=variant;show(e.target.dataset.plan);if(before!==variant)finish()}
  $('#restore').onclick=$('#pad').onclick=e=>{
-  if(dragging())return
+  if(dragging()||variant!=='remodel')return
   if(e.target.dataset.key)move(e.target.dataset.key)
   if(['undo','restore'].includes(e.target.id)&&stack.length)undo(stack.pop())
   if(e.target.id==='done')finish()
@@ -66,11 +66,11 @@ export function mobile({move,finish,undo,dirty,changed,dragging}){
    job=active
    $('#pad').hidden=!narrow.matches||!it
    if(!job)return
-   if(job.work&&!history.has(job.work))history.set(job.work,{base:[],remodel:[]})
-   stack=history.get(job.work)?.[variant]||[]
+   if(job.work&&!history.has(job.work))history.set(job.work,[])
+   stack=variant==='remodel'&&history.get(job.work)||[]
    $('#undo').disabled=!stack.length
    $('#restore').hidden=!narrow.matches||!!it||!!job.live||!stack.length
-   const data=job.live||job.work,r=data?.reports[variant],issue=data?.fail?.[variant]||r?.violations[0]?.message
+   const data=variant==='base'&&job.original||job.live||job.work,r=data?.reports[variant],issue=data?.fail?.[variant]||r?.violations[0]?.message
    $('#details').hidden=!$('#reports').childElementCount
    $('#details').textContent=issue?'Подробнее о проблеме':r?.wishes.length?`Пожелания: ${r.wishes.filter(w=>w.met).length} из ${r.wishes.length} · Отчёт`:'Проверка плана'
    $('#pad').title=$('#rotate').title
@@ -78,7 +78,7 @@ export function mobile({move,finish,undo,dirty,changed,dragging}){
    $('#hint').textContent=narrow.matches&&issue?issue:''
   },
   remember({v,i},{x,y,angle}){
-   const steps=history.get(job.work)[v]
+   const steps=history.get(job.work)
    steps.push({v,i,pose:{x,y,angle}})
    if(steps.length>100)steps.shift()
   },

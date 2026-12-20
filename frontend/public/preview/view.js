@@ -59,9 +59,12 @@ export function setupView(getData,actions){
     const {mount3D}=await import('./three/index.js')
     if(disposed)return
     cleanup=mount3D(stage,data.a,plan,{
-     appearances:data.appearances??=Object.create(null),wallColor:data.wallColor,
-     onSelect(id){selected=id;actions.onSelect(v,id)},
-     onMove:move
+     appearances:data.appearances,wallColor:data.wallColor,
+     onSelect(id){
+      if(v==='base'){cleanup.select(null);return}
+      selected=id;actions.onSelect(v,id)
+     },
+     onMove:v==='remodel'?move:undefined
     })
     if(selected!=null)cleanup.select(selected)
     report()
@@ -80,8 +83,8 @@ export function setupView(getData,actions){
  }
 
  function sync(single,selection){
-  const data=getData()
   for(const v of ['base','remodel']){
+   const data=getData(v)
    const stage=document.querySelector(`article[data-v="${v}"] .view-stage`)
    const visible=stage&&(!single||single===v)&&available(data,v)&&!dialog.open
    const previous=inline.get(v)
@@ -97,10 +100,9 @@ export function setupView(getData,actions){
   }
  }
  function refresh(){
-  const data=getData()
-  for(const button of options)button.disabled=!available(data,button.value)
+  for(const button of options)button.disabled=!available(getData(button.value),button.value)
   open.disabled=options[0].disabled&&options[1].disabled
-  if(dialog.open&&!available(data,variant))close()
+  if(dialog.open&&!available(getData(variant),variant))close()
  }
  function transition(back){
   if(reduced.matches)return
@@ -128,12 +130,12 @@ export function setupView(getData,actions){
   closing=false
  }
  function show(v,id=null){
-  const data=getData()
+  const data=getData(v)
   if(closing||!available(data,v))return
   fullscreen?.dispose();variant=v
   for(const button of options)button.setAttribute('aria-pressed',button.value===v)
+  dialog.querySelector('.view-name').textContent=data.a.name
   if(!dialog.open){
-   dialog.querySelector('.view-name').textContent=data.a.name
    dialog.showModal()
    transition(false)
   }
@@ -143,7 +145,7 @@ export function setupView(getData,actions){
  }
  open.onclick=()=>{
   const v=actions.variant()||variant
-  show(available(getData(),v)?v:options[0].disabled?'remodel':'base',actions.selectedId())
+  show(available(getData(v),v)?v:options[0].disabled?'remodel':'base',actions.selectedId())
  }
  for(const button of options)button.onclick=()=>{
   if(button.value!==variant||status.textContent)show(button.value)
@@ -152,12 +154,13 @@ export function setupView(getData,actions){
  dialog.oncancel=e=>{e.preventDefault();close()}
  refresh()
  return {refresh,sync,container:()=>dialog.open?dialog:document.body,
+  fullscreenVariant:()=>dialog.open?variant:null,
   report(v){if(v===variant)fullscreen?.report()},
   select(id){fullscreen?.select(id)},
   reload(v){
    inline.get(v)?.dispose();inline.delete(v)
    if(dialog.open&&variant===v)show(v,actions.selectedId())
   },
-  setColor(id,hex){fullscreen?.setColor(id,hex);inline.forEach(view=>view.setColor(id,hex))},
-  setWallColor(hex){fullscreen?.setWallColor(hex);inline.forEach(view=>view.setWallColor(hex))}}
+  setColor(id,hex){if(variant==='remodel')fullscreen?.setColor(id,hex);inline.get('remodel')?.setColor(id,hex)},
+  setWallColor(hex){if(variant==='remodel')fullscreen?.setWallColor(hex);inline.get('remodel')?.setWallColor(hex)}}
 }

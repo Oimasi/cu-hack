@@ -14,10 +14,11 @@ import {reviewPlan} from './review-plan.js'
 const $=s=>document.querySelector(s), variants=['base','remodel'], names=['Без перепланировки','Перепланировка']
 let jobs=[],active,controller,selected,zoom=100,drag,busy=false
 const current=()=>active?.live||active?.work
+const sourceFor=(v,data=current())=>v==='base'&&active?.original?active.original:data
 const phone=mobile({move,finish:clearSelection,
  undo(step){selected={v:step.v,i:step.i};Object.assign(active.work.result[step.v].items[step.i],step.pose);check(step.v)},
  dirty:()=>jobs.some(j=>j.dirty),changed:()=>active?.dirty,dragging:()=>!!drag})
-const label=j=>j.error?'Ошибка':j.phase||(!j.work?'В очереди':variants.some(v=>j.work.result[v].reason)?'Есть отказ':'Готово')
+const label=j=>j.error?'Ошибка':j.phase||(!j.work?'В очереди':j.original.result.base.reason||j.work.result.remodel.reason?'Есть отказ':'Готово')
 const message=e=>e.name==='TimeoutError'?'Сервер не ответил за 60 секунд':e.name==='TypeError'?'Не удалось получить данные сервера':e.message
 
 function setMode(mode){
@@ -65,8 +66,11 @@ function progress(){
   b.classList.toggle('waiting',!j.work&&!j.phase&&!j.error);b.classList.toggle('partial',state==='Есть отказ')
   if(j.work&&!b.querySelector('svg'))b.insertAdjacentHTML('afterbegin',plan(j.work.a,{},false,true))
  })
- $('#error').innerHTML=active.error?`${esc(active.error)} <button id="retry" ${busy?'disabled':''}>Повторить</button>`:''
- if($('#retry'))$('#retry').onclick=()=>run([active],active.retry)
+ const photo=active.endpoint==='interpret'&&active.retry?.image&&!active.original
+ const estimate=photo&&active.errorCode==='missing_data'&&!active.retry.allow_estimates
+ $('#error').innerHTML=active.error?`${esc(active.error)} <button id="retry" ${busy?'disabled':''}>${estimate?'Оценить по фото':'Повторить'}</button>${photo?'<button id="revise-photo">Уточнить размеры или добавить фото</button>':''}`:''
+ if($('#retry'))$('#retry').onclick=()=>run([active],estimate?{...active.retry,allow_estimates:true}:active.retry)
+ if($('#revise-photo'))$('#revise-photo').onclick=()=>home.show()
 }
 function choose(j){
  $('main').classList.toggle('back',jobs.indexOf(j)<jobs.indexOf(active))
@@ -77,7 +81,7 @@ async function run(list,edited){
  for(const j of list){
   const a=edited||j.input
   const endpoint=j.original?'solve':j.endpoint||'solve'
-  j.phase='Подключение';j.error='';j.retry=a;j.live={result:{},reports:{}}
+  j.phase='Подключение';j.error='';j.retry=a;j.live={a:j.original&&a,result:{},reports:{}}
   if(active===j){selected=drag=null;render()}progress()
   try{
    const data=await solve(a,signal,m=>{
@@ -101,7 +105,7 @@ async function run(list,edited){
    }
    if(!j.original)j.original={a:apartment,...data}
    j.dirty=j.original.a!==apartment;j.work=structuredClone({a:apartment,...data})
-  }catch(e){if(signal.aborted)return;j.error=message(e)}
+  }catch(e){if(signal.aborted)return;j.error=message(e);j.errorCode=e.code}
   j.live=null;j.phase='';progress();if(active===j)render()
  }
  busy=false;progress()
@@ -139,8 +143,9 @@ function report(data,v){
  if(!r)return ''
  return r.violations.slice(1).map(t=>`<p class="warning">${esc(t.items.map(id=>describe(a,id)).join(', '))} ${esc(t.message)}</p>`).join('')
 }
-function comparison(data){
+function comparison(){
  const columns=variants.map((v,i)=>{
+  const data=sourceFor(v)
   const plan=data.result[v],report=data.reports[v]
   const wishes=plan&&!plan.reason?report?.wishes:null
   return {title:names[i].replace('планиров','&shy;плани&shy;ров'),byId:new Map(wishes?.map(t=>[t.id,t]))}
@@ -148,8 +153,9 @@ function comparison(data){
  const ids=new Set(columns.flatMap(c=>[...c.byId.keys()]))
  if(!ids.size)return ''
  const rows=[...ids].map(id=>{
-  const w=data.a.wishes.find(x=>x.id===id)
-  const title=w?`${types[w.type]}: ${w.items.map(item=>describe(data.a,item)).join(', ')}`:id
+  const a=sourceFor(columns[0].byId.has(id)?'base':'remodel').a
+  const w=a.wishes.find(x=>x.id===id)
+  const title=w?`${types[w.type]}: ${w.items.map(item=>describe(a,item)).join(', ')}`:id
   const cells=columns.map(c=>{
    const t=c.byId.get(id)
    if(!t)return '<td aria-label="Нет оценки">—</td>'
@@ -199,6 +205,7 @@ function render(enter=false){
   $('main').innerHTML=variants.map((v,i)=>`<article data-v="${v}"><h2><b>${names[i]}</b><span></span></h2><figure>${three?'<div class="view-stage"></div><div class="view-status" role="status"></div>':''}</figure><div class="summary"></div></article>`).join('')
  }
  variants.forEach((v,i)=>{
+  const data=sourceFor(v),a=data.a,live=data===active.live
   const el=$(`article[data-v=${v}]`),fig=el.querySelector('figure'),p=data.result[v],r=data.reports[v],bad=r?.violations.flatMap(t=>t.items)||[]
   const status=el.querySelector('h2 span')
   status.textContent=outcome(p,r,i,data.fail?.[v],a.furniture.length)
@@ -209,11 +216,11 @@ function render(enter=false){
   const summary=el.querySelector('.summary')
   summary.textContent=p?.reason||detail||''
   summary.classList.toggle('warning',!!summary.textContent)
-  if(active.endpoint==='interpret'&&!active.live&&p?.reason)return reviewPlan(fig,summary,a,i===1)
+  if(active.endpoint==='interpret'&&!live&&p?.reason)return reviewPlan(fig,summary,a,i===1)
   if(three){
    if(!fig.querySelector('.view-stage'))fig.innerHTML='<div class="view-stage"></div><div class="view-status" role="status"></div>'
    fig.hidden=!!p?.reason
-   fig.classList.toggle('loading',!!active.live&&!p?.reason)
+   fig.classList.toggle('loading',live&&!p?.reason)
    return
   }
   const positions=f=>new Map([...f.querySelectorAll('.item')].map(node=>[node.dataset.id,node.getAttribute('transform')]))
@@ -221,17 +228,20 @@ function render(enter=false){
   if(!drag||drag.v!==v){
    fig.style.setProperty('--wall',data.wallColor||'')
    fig.innerHTML=plan(a,data.result,i===1,false,bad,selected?.v===v?selected.i:-1,data.appearances)
-   fig.querySelectorAll('.item').forEach((el,k)=>{el.dataset.id=p.items[k].id;if(active.live)el.tabIndex=-1})
+   fig.querySelectorAll('.item').forEach((el,k)=>{
+    el.dataset.id=p.items[k].id
+    if(live||v==='base'){el.removeAttribute('tabindex');el.removeAttribute('role');el.style.pointerEvents='none'}
+   })
    if(first)fig.dataset.start=performance.now()
-   if(first||active.live||fig.dataset.live==='true')assemble(fig,p?.items||[],old,i?positions($('figure')):new Map(),performance.now()-Number(fig.dataset.start),$('main').classList.contains('back'))
-   fig.dataset.live=!!active.live
-   fig.querySelector('.furn').style.pointerEvents=active.live?'none':''
+   if(first||live||fig.dataset.live==='true')assemble(fig,p?.items||[],old,i?positions($('figure')):new Map(),performance.now()-Number(fig.dataset.start),$('main').classList.contains('back'))
+   fig.dataset.live=live
+   fig.querySelector('.furn').style.pointerEvents=live||v==='base'?'none':''
   }
  })
  $('#reports').innerHTML=variants.map((v,i)=>{
-  const details=report(data,v)
+  const details=report(sourceFor(v),v)
   return details?`<div><h2>${names[i]}</h2>${details}</div>`:''
- }).join('')+comparison(data)
+ }).join('')+comparison()
  tools()
  if(focusKey&&!enter)$(`article[data-v=${focusKey[0]}] [data-i="${focusKey[1]}"]`)?.focus({preventScroll:true})
 }
@@ -263,13 +273,14 @@ function tools(){
  })
  const data=current()
  for(const input of document.querySelectorAll('.wall-color input')){
-  input.disabled=!active?.work||!!active.live
+  input.disabled=!active?.work||!!active.live||(view.fullscreenVariant()||phone.variant())==='base'
   input.value=data?.wallColor||'#283331'
  }
  if(!it)product.hide()
  else product.show(data.a.furniture.find(f=>f.id===it.id),data.appearances?.[it.id],view.container())
 }
 async function check(v){
+ if(v!=='remodel')return
  const j=active,data=j.work
  data.checks??={};data.fail??={};data.checks[v]?.abort();const req=data.checks[v]=new AbortController()
  data.fail[v]='';data.reports[v]=null;j.dirty=true;view.reload(v);progress();render()
@@ -291,14 +302,14 @@ function move(key){
 }
 $('#rotate').onclick=()=>move('r')
 $('main').onkeydown=e=>{
- const el=e.target.closest('.item');if(!el||active.live)return
+ const el=e.target.closest('article[data-v=remodel] .item');if(!el||active.live)return
  if(['Enter',' ','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','r','к'].includes(e.key)){
   e.preventDefault();select(el);if(!['Enter',' '].includes(e.key))move(e.key.startsWith('Arrow')?e.key:'r')
  }
 }
 const point=(e,el)=>new DOMPoint(e.clientX,e.clientY).matrixTransform(el.parentNode.getScreenCTM().inverse())
 $('main').onpointerdown=e=>{
- const el=e.target.closest('.item');if(!el||active.live||drag||e.button!==0||!e.isPrimary)return
+ const el=e.target.closest('article[data-v=remodel] .item');if(!el||active.live||drag||e.button!==0||!e.isPrimary)return
  drag={el,id:e.pointerId,startX:e.clientX,startY:e.clientY,start:point(e,el),transform:el.getAttribute('transform')}
  const it=select(el);el.setPointerCapture(e.pointerId);Object.assign(drag,{it,v:selected.v,x:it.x,y:it.y})
 }
@@ -327,16 +338,16 @@ function applyFinish(hex,model,id=active.work.result[selected.v].items[selected.
  if(model){
   finishes[id].product=model
   data.a.furniture.find(f=>f.id===id).size=[...model.size]
-  for(const v of variants)if(data.result[v].items)check(v)
+  check('remodel')
  }else{
   view.setColor(id,hex);active.dirty=true;progress();render()
  }
 }
-const view=setupView(()=>active?.live?null:active?.work,{
+const view=setupView(v=>sourceFor(v,active?.live?null:active?.work),{
  variant:()=>selected?.v||phone.variant(),
  selectedId:()=>selected&&active.work.result[selected.v].items[selected.i].id,
  onSelect(v,id){
-  const i=active?.work?.result[v]?.items?.findIndex(it=>it.id===id)??-1
+  const i=v==='remodel'?active.work.result[v].items.findIndex(it=>it.id===id):-1
   selected=i<0?null:{v,i};tools()
  },
  onBack(v){phone.show(v);render()},
@@ -368,7 +379,6 @@ for(const parent of [$('#panel'),$('.view-head')]){
  }
 }
 const command=setupCommand({phone,variants,names,message,
- describe,
  editing:()=>!!drag||!!document.querySelector('dialog[open]'),
  changeVariant(v){phone.show(v);clearSelection()},
  applied(j,v,swatches,resized){
@@ -380,9 +390,6 @@ const command=setupCommand({phone,variants,names,message,
    if(id===null){data.wallColor=hex;view.setWallColor(hex)}
    else{finishes[id]={...finishes[id],hex};view.setColor(id,hex)}
   }
-  // Габариты общие, но сервер проверил только редактируемый вариант.
-  const other=variants.find(key=>key!==v&&data.result[key].items?.some(i=>resized.has(i.id)))
-  if(other)return check(other)
   progress();render()
  }
 })
