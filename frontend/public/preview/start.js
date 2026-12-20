@@ -173,7 +173,7 @@ export function mountStart({onFile,onDemo,onCreate}){
    const res=await fetch(new URL(path,import.meta.url),{signal:AbortSignal.timeout(10000)})
    if(!res.ok)throw Error();return res.json()
   }))
-  sample=batch.apartments.find(a=>a.id==='A03');result=results.results.find(r=>r.id==='A03')
+  sample=batch.apartments.find(a=>a.id==='A02');result=results.results.find(r=>r.id==='A02')
   if(!result?.base.items||!sample)throw Error()
   if(dialog.open)draw()
  }
