@@ -4,6 +4,8 @@ const dialog=document.querySelector('dialog'),fields=dialog.querySelector('#fiel
 const uid=(list,p)=>{let n=1;while(list.some(x=>x.id===p+n))n++;return p+n}
 const css=document.createElement('link')
 css.rel='stylesheet';css.href=new URL('./quick.css',import.meta.url);document.head.append(css)
+const bed=(name,width,height)=>[name,width,height,`<g transform="translate(28 2) scale(${width/height} 1)"><rect x="-20" width="40" height="40" rx="3" fill="#afc6bc"/><path d="M-20 14h40M-20 32h40"/><rect x="-15" y="3" width="30" height="8" rx="2"/>${width>=140?'<path d="M0 3v8"/>':''}</g>`]
+const keys='<rect x="3" y="11" width="50" height="22" rx="2" fill="#506361"/><path d="M6 20h44v10H6z"/><path stroke-width="3" d="M10 20v6m5-6v6m10-6v6m5-6v6m5-6v6m9-6v6"/>'
 const groups={
  'Основное':[
  ['Письменный стол',120,60,'<rect x="3" y="10" width="50" height="25" rx="3" fill="#dfbd96"/><rect x="18" y="14" width="20" height="12" rx="1" fill="#506361"/><path d="M16 28h24"/><circle cx="46" cy="18" r="4" fill="#96b386"/>'],
@@ -16,21 +18,55 @@ const groups={
  'Столы и стулья':[
  ['Переговорный стол',240,100,'<rect x="2" y="11" width="52" height="22" rx="8" fill="#be976d"/><rect x="21" y="20" width="14" height="4" rx="2"/>'],
  ['Офисное кресло',70,70,'<rect x="15" y="10" width="26" height="28" rx="6" fill="#849997"/><rect x="12" y="5" width="32" height="9" rx="4" fill="#526866"/><path d="M11 18v12m34-12v12" stroke-width="4"/>'],
- ['Стул',50,50,'<rect x="12" y="8" width="32" height="31" rx="6" fill="#e2c7a5"/><path d="M12 12Q28 3 44 12" stroke-width="5" fill="none"/>'],
+ ['Стул',50,60,'<rect x="12" y="8" width="32" height="31" rx="6" fill="#e2c7a5"/><path d="M12 12Q28 3 44 12" stroke-width="5" fill="none"/>'],
  ['Компьютерный стол',160,70,'<rect x="2" y="10" width="52" height="24" rx="2" fill="#e2c7a5"/><rect x="13" y="12" width="30" height="7" fill="#506361"/><rect x="16" y="24" width="19" height="6"/><circle cx="41" cy="27" r="3"/>'],
  ['Обеденный стол на двоих',80,80,'<rect x="10" y="4" width="36" height="36" rx="4" fill="#dfbd96"/><circle cx="19" cy="22" r="6"/><circle cx="37" cy="22" r="6"/>'],
  ['Журнальный стол',90,50,'<rect x="4" y="9" width="48" height="26" rx="11" fill="#c49370"/><path d="M16 12l12 4-4 14-12-4z"/><circle cx="37" cy="22" r="5"/>']
  ],
  'Хранение и интерьер':[
  ['Комод',100,50,'<rect x="3" y="10" width="50" height="24" rx="2" fill="#d5b08a"/><path d="M3 28h50M28 28v6M12 31h7m18 0h7"/>'],
- ['Прикроватная тумба',50,40,'<rect x="8" y="6" width="40" height="32" rx="2" fill="#dfbd96"/><path d="M8 32h40m-23 3h6"/><circle cx="20" cy="17" r="7"/>'],
+ ['Тумба у изголовья',60,40,'<rect x="8" y="6" width="40" height="32" rx="2" fill="#dfbd96"/><path d="M8 32h40m-23 3h6"/><circle cx="20" cy="17" r="7"/>'],
  ['Тумба под ТВ',160,40,'<rect x="2" y="16" width="52" height="13" fill="#dfbd96"/><rect x="8" y="19" width="40" height="4" fill="#506361"/>'],
  ['Стеллаж',90,40,'<rect x="3" y="11" width="50" height="22" fill="#dfbd96"/><path d="M6 14h44v16H6zM17 14v16m11-16v16m11-16v16"/>'],
- ['Напольное растение',50,50,'<circle cx="28" cy="22" r="14" fill="#b97958"/><g fill="#89a97a"><ellipse cx="28" cy="22" rx="20" ry="7" transform="rotate(40 28 22)"/><ellipse cx="28" cy="22" rx="20" ry="7" transform="rotate(-40 28 22)"/><circle cx="28" cy="22" r="6" fill="#547459"/></g>'],
- ['Односпальная кровать',90,200,'<rect x="19" y="2" width="18" height="40" rx="3" fill="#afc6bc"/><path d="M19 16h18M19 33h18"/><rect x="22" y="5" width="12" height="8" rx="2"/>']
+ ['Напольное растение',60,60,'<circle cx="28" cy="22" r="14" fill="#b97958"/><g fill="#89a97a"><ellipse cx="28" cy="22" rx="20" ry="7" transform="rotate(40 28 22)"/><ellipse cx="28" cy="22" rx="20" ry="7" transform="rotate(-40 28 22)"/><circle cx="28" cy="22" r="6" fill="#547459"/></g>'],
+ ['Шкаф-купе',240,60,'<rect x="2" y="15" width="52" height="14" fill="#dfbd96"/><path d="M19 15v14m18-14v14M2 26h52"/>']
+ ],
+ 'Кровати':[
+ bed('Узкая кровать',80,190),bed('Односпальная кровать',90,200),bed('Полуторная кровать',120,200),
+ bed('Компактная двуспальная кровать',140,200),bed('Широкая кровать',180,200),bed('Кровать кинг-сайз',200,200)
+ ],
+ 'Детская':[
+ bed('Детская кроватка',60,120),bed('Детская кровать',80,160),bed('Двухъярусная кровать',100,210),
+ ['Парта',100,60,'<rect x="5" y="8" width="46" height="28" rx="4" fill="#afc6bc"/><path d="M17 15h22v15H17zM28 15v15M44 15v12"/>'],
+ ['Ящик для игрушек',80,40,'<rect x="5" y="10" width="46" height="24" rx="4" fill="#dfbd96"/><circle cx="17" cy="21" r="8" fill="#dd9e7d"/><path d="M28 15h15v14H28z" fill="#afc6bc"/>'],
+ ['Игровой манеж',120,120,'<rect x="9" y="3" width="38" height="38" rx="6" fill="#afc6bc"/><rect x="13" y="7" width="30" height="30" rx="4"/><circle cx="23" cy="17" r="6" fill="#dd9e7d"/>']
+ ],
+ 'Кабинет и мастерская':[
+ ['Узкий рабочий стол',90,50,'<rect x="4" y="9" width="48" height="26" fill="#dfbd96"/><path d="M17 14h22v14H17z"/><path d="M14 30h28"/>'],
+ ['Стол на два рабочих места',220,80,'<rect x="2" y="12" width="52" height="20" fill="#dfbd96"/><path d="M6 15h18v9H6zM32 15h18v9H32z" fill="#506361"/><path d="M9 28h12m14 0h12"/>'],
+ ['Книжный шкаф',120,40,'<rect x="4" y="14" width="48" height="16" fill="#dfbd96"/><path d="M10 16v12m4-12v12m5-12v12m4-12 5 12m8-12v12m4-12v12m4-12v12"/>'],
+ ['Тумба для принтера',70,50,'<rect x="7" y="7" width="42" height="30" fill="#dfbd96"/><rect x="14" y="13" width="28" height="16" rx="3" fill="#506361"/><path d="M19 23h18v10H19z"/>'],
+ ['Верстак',180,80,'<rect x="3" y="11" width="50" height="22" fill="#c49370"/><path d="M8 25h10v11H8zM27 16h20v4H27z"/>'],
+ ['Швейный стол',130,70,'<rect x="3" y="9" width="50" height="26" fill="#dfbd96"/><rect x="15" y="14" width="26" height="13" rx="4"/><circle cx="35" cy="20" r="3"/>']
+ ],
+ 'Кухня':[
+ ['Холодильник',60,70,'<rect x="12" y="4" width="32" height="36" rx="4" fill="#afc6bc"/><path d="M12 34h32m-26 3h9"/>'],
+ ['Плита',60,60,'<rect x="10" y="4" width="36" height="36" rx="2" fill="#506361"/><circle cx="20" cy="14" r="6"/><circle cx="36" cy="14" r="5"/><circle cx="20" cy="30" r="5"/><circle cx="36" cy="30" r="7"/>'],
+ ['Тумба с мойкой',80,60,'<rect x="6" y="6" width="44" height="32" fill="#dfbd96"/><rect x="11" y="11" width="26" height="22" rx="5" fill="#afc6bc"/><path d="M24 7v11m17-6v20m4-20v20"/>'],
+ ['Кухонный остров',180,90,'<rect x="2" y="9" width="52" height="26" rx="3" fill="#dfbd96"/><rect x="6" y="13" width="17" height="16" rx="3"/><circle cx="43" cy="21" r="6" fill="#89a97a"/>'],
+ ['Барная стойка',160,50,'<rect x="2" y="14" width="52" height="16" rx="6" fill="#c49370"/><circle cx="15" cy="22" r="4"/><circle cx="41" cy="22" r="4"/>'],
+ ['Шкаф-пенал',60,60,'<rect x="10" y="4" width="36" height="36" fill="#dfbd96"/><path d="M10 4l36 36M10 40 46 4"/>']
+ ],
+ 'Музыка и спорт':[
+ ['Пианино',150,70,keys],['Цифровое фортепиано',140,40,`<g transform="translate(0 7) scale(1 .68)">${keys}</g>`],
+ ['Ударная установка',160,140,'<g fill="#dd9e7d"><circle cx="28" cy="14" r="12"/><circle cx="13" cy="26" r="9"/><circle cx="42" cy="29" r="11"/></g><circle cx="27" cy="32" r="7"/>'],
+ ['Беговая дорожка',80,180,'<rect x="18" y="2" width="20" height="40" rx="3" fill="#849997"/><rect x="21" y="12" width="14" height="28" fill="#506361"/><path d="M15 5h26v6H15z"/>'],
+ ['Велотренажёр',60,120,'<rect x="23" y="4" width="10" height="36" rx="5" fill="#849997"/><path d="M17 12V8h22v4M17 38h22" stroke-width="3"/><ellipse cx="28" cy="29" rx="8" ry="6" fill="#506361"/>'],
+ ['Бильярдный стол',260,150,'<rect x="2" y="7" width="52" height="30" rx="3" fill="#bf946c"/><path d="M6 11h44v22H6z" fill="#547459"/><circle cx="16" cy="22" r="2"/><path d="M34 22l8-5v10z" fill="#dfbd96"/>']
  ]
 }
 const catalog=Object.values(groups).flat()
+console.assert(catalog.every(([,w,d])=>w>0&&d>0&&w%10===0&&d%10===0&&Math.max(w,d)>=60),'Проверьте шаг 10 см и сторону для доступа 60 см')
 export function edit(source,submit){
  const draft=structuredClone(source),f=draft.furniture,w=draft.wishes
  const counts=catalog.map(()=>0),apply=dialog.querySelector('form>.primary')
@@ -48,6 +84,10 @@ export function edit(source,submit){
  function update(){
   const count=counts.reduce((sum,n)=>sum+n,0),full=f.length+count>=14
   quick.querySelector('[role=status]').textContent=`Всего: ${f.length+count} из 14`
+  Array.from(category.options).forEach(option=>{
+   const n=groups[option.value].reduce((sum,item)=>sum+counts[catalog.indexOf(item)],0)
+   option.label=option.value+(n?` · +${n}`:'')
+  })
   quick.querySelectorAll('.quick-card').forEach((card,i)=>{
    card.hidden=!groups[category.value].includes(catalog[i])
    card.classList.toggle('picked',counts[i]>0)

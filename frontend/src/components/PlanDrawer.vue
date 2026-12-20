@@ -10,6 +10,7 @@ import type { Apartment, Pt, Seg } from '../types'
 const emit = defineEmits<{ done: [apt: Apartment] }>()
 const tools = [
   ['wall', 'Перегородка', 'M3 5h18M3 19h18M10 5v5m0 5v4m0-4 5-4'],
+  ['door', 'Дверь', 'M3 18h4V6a12 12 0 0 1 12 12h2'],
   ['window', 'Окно', 'M3 7h18v10H3zM12 7v10M3 12h18'],
   ['entry', 'Вход', 'M10 4h10v16H10M3 12h12m-4-4 4 4-4 4'],
   ['erase', 'Ластик', 'm3 14 11-11 7 7-10 10H9zM8 9l7 7m-5 4h11'],
@@ -84,7 +85,8 @@ const hint = computed(() => {
       return 'Отмечайте углы по очереди. Для замыкания нажмите на первую точку.'
     case 'entry': return 'Нажмите на наружную стену, чтобы поставить или перенести вход шириной 90 см.'
     case 'window': return origin.value ? 'Отметьте второй край окна на той же стене.' : 'Отметьте два края окна на наружной стене.'
-    case 'wall': return origin.value ? 'Укажите конец перегородки.' : 'Проведите перегородку от стены до стены двумя нажатиями.'
+    case 'wall': return origin.value ? 'Укажите конец перегородки.' : 'Соедините две стены. Дверь появится посередине.'
+    case 'door': return 'Нажмите на перегородку, чтобы задать положение и ширину двери.'
     case 'erase': return 'Нажмите на перегородку, окно или вход, чтобы удалить.'
   }
 })
@@ -138,6 +140,7 @@ function nearest(p: Pt, lines: Seg[], radius = px.value * 14) {
 const anchor = computed(() => tool.value === 'corner' && !custom.closed ? custom.outline.at(-1) : origin.value)
 function target(p: Pt): Pt {
   const start = anchor.value
+  if (tool.value === 'door') return nearest(p, draft.value.walls.map(w => w.line))?.point ?? p
   if (tool.value === 'entry' || tool.value === 'window') return nearest(p, outer.value)?.point ?? p
   if (tool.value === 'erase') return p
   let [x, y] = p
@@ -183,7 +186,14 @@ function mark(p: Pt, radius: number) {
 
   const next = { ...d }
   const hit = nearest(p, outer.value)
-  if (tool.value === 'entry') {
+  if (tool.value === 'door') {
+    const wall = nearest(p, d.walls.map(w => w.line))
+    if (!wall) {
+      error.value = 'Сначала нарисуйте перегородку, затем нажмите на неё.'
+      return
+    }
+    next.walls = d.walls.map((w, i) => i === wall.index ? { ...w, door: opening(w.line, doorWidth.value, wall.point) } : w)
+  } else if (tool.value === 'entry') {
     if (!hit || lengthOf(hit.line) < 90) {
       error.value = 'Выберите наружную стену длиной не менее 90 см.'
       return
@@ -304,7 +314,7 @@ const dimensions = computed(() => {
       <div class="settings">
         <div class="seg" role="group" aria-label="Форма квартиры">
           <button type="button" :aria-pressed="!free" @click="mode(false)">Прямоугольник</button>
-          <button type="button" :aria-pressed="free" @click="mode(true)">Контур</button>
+          <button type="button" :aria-pressed="free" @click="mode(true)">Свободный контур</button>
         </div>
         <label class="field">Название
           <input v-model="name" class="input" maxlength="60" @input="error = ''" />
@@ -333,13 +343,13 @@ const dimensions = computed(() => {
             {{ title }}
           </button>
         </div>
-        <div v-if="tool === 'wall'" class="pair">
-          <label class="field">Проём, см
+        <div v-if="tool === 'wall' || tool === 'door'" class="pair">
+          <label class="field">Дверь, см
             <select v-model.number="doorWidth" class="input">
               <option v-for="n in [80, 90, 100, 110, 120]" :key="n">{{ n }}</option>
             </select>
           </label>
-          <label class="bearing"><input v-model="bearing" type="checkbox" /> Несущая</label>
+          <label v-if="tool === 'wall'" class="bearing"><input v-model="bearing" type="checkbox" /> Несущая стена</label>
         </div>
       </div>
 
@@ -412,10 +422,14 @@ const dimensions = computed(() => {
 .settings, .actions { display: grid; gap: 14px; }
 .settings { grid-area: 1 / 2; }
 .actions { grid-area: 2 / 2; }
-.seg button { flex: 1; min-height: 38px; }
+.seg button { flex: 1; min-height: 38px; padding-inline: 3px; white-space: normal; }
 .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .pair .btn { min-height: 44px; font-size: 14px; padding: 0 5px; }
 .tools .btn { justify-content: flex-start; padding-left: 10px; }
+.tools .btn:first-child { grid-column: span 2; justify-content: center; }
+.standalone .layout { min-height: calc(100dvh - 74px); grid-template-rows: auto 1fr; }
+.standalone .drawing { flex: 1 1 0px; height: 0; min-height: 320px; }
+.standalone .actions { align-self: stretch; align-content: space-between; }
 .btn[aria-pressed="true"] { background: var(--cobalt); border-color: var(--cobalt); color: var(--board); }
 .bearing { display: flex; align-items: center; gap: 5px; align-self: end; min-height: 40px; }
 .bearing input { width: 19px; height: 19px; accent-color: var(--cobalt); }
@@ -429,6 +443,15 @@ const dimensions = computed(() => {
 .drawing .room { font-family: var(--font-display); font-weight: 500; }
 .input:focus-visible, .drawing:focus-visible { outline: 2px solid var(--cobalt); outline-offset: 2px; }
 @container (max-width: 740px) {
+  .standalone .layout { gap: 8px; }
+  .standalone .sheet { flex: 1; }
+  .standalone .drawing { min-height: 230px; }
+  .standalone .settings { gap: 7px; }
+  .standalone .settings > .field { display: flex; align-items: center; gap: 12px; }
+  .standalone .summary { min-height: 36px; padding-top: 4px; }
+  .standalone .tools { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+  .standalone .tools .btn { grid-column: span 2; justify-content: center; padding: 0; gap: 4px; }
+  .standalone .tools .btn:nth-child(-n+2) { grid-column: span 3; }
   .layout { display: flex; flex-direction: column; align-items: stretch; gap: 12px; }
   .settings, .actions { gap: 10px; }
   .drawing { height: min(100cqw, 58svh); }

@@ -6,7 +6,7 @@ import type { Apartment, Furniture, Wish } from '../types'
 import PlanSvg from './PlanSvg.vue'
 import VoiceButton from './VoiceButton.vue'
 
-const props = defineProps<{ busy?: boolean; geometry: Apartment }>()
+const props = defineProps<{ busy?: boolean; geometry: Apartment; embedded?: boolean }>()
 const emit = defineEmits<{
   solve: [apt: Apartment]
   generate: [items: { name: string; size: [number, number]; count: number; required: boolean }[]]
@@ -94,7 +94,7 @@ function onlyFurniture() {
 
       <div class="actions">
         <button class="btn btn--primary" :disabled="busy || !total" @click="submit">Расставить мебель</button>
-        <button class="btn btn--quiet" :disabled="busy || !total" @click="onlyFurniture">Контур придумает сервис</button>
+        <button v-if="!embedded" class="btn btn--quiet" :disabled="busy || !total" @click="onlyFurniture">Контур придумает сервис</button>
       </div>
     </div>
   </div>

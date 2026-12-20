@@ -65,13 +65,15 @@ export function mountStart({onFile,onDemo,onCreate}){
    <div class="brand"><svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="3"><path d="M2 30V3H30V30H19V12H12V30Z"/></svg>Метраж</div>
    <div class="work">
     <h1 id="start-title" tabindex="-1" autofocus>Планировка <br>квартиры</h1>
-    <p>Сравните два варианта расстановки мебели: с&nbsp;перепланировкой и&nbsp;без неё.</p>
+    <p>Сравните варианты с&nbsp;перепланировкой и&nbsp;без неё.</p>
     <div class="tabs" role="group" aria-label="Способ создания плана">
-     <button data-mode="text" aria-pressed="true">${icon('pen')}Описание</button><button data-mode="room" aria-pressed="false">${icon('room')}Размеры</button><button data-mode="items" aria-pressed="false">${icon('chair')}Мебель</button>
+     <button data-mode="text" aria-pressed="true">${icon('pen')}Описание</button>
+     <button id="builder">${icon('room')}Конструктор</button>
+     <button data-mode="items" aria-pressed="false">${icon('chair')}Мебель</button>
     </div>
     <form>
-     <div class="prompt"><label for="text">Опишите квартиру и пожелания</label>
-      <textarea id="text" rows="3" maxlength="4000" placeholder="Студия 6 × 4 м, вход снизу, окно сверху. Хочу стол у окна и отдельную зону для сна."></textarea>
+     <div class="prompt">
+      <textarea id="text" aria-label="Опишите квартиру и пожелания" rows="3" maxlength="4000" placeholder="Студия 6 × 4 м, вход снизу, окно сверху. Хочу стол у окна и отдельную зону для сна."></textarea>
       <div id="dictation" hidden>
        <div class="mic-line"><span>${icon('mic')}</span><strong role="status"></strong><time>00:00</time></div>
        <div id="heard" tabindex="0" aria-label="Расшифровка"></div>
@@ -82,15 +84,12 @@ export function mountStart({onFile,onDemo,onCreate}){
        <input type="file" id="image" multiple accept="image/jpeg,image/png,image/webp" hidden></div>
      </div>
      <div class="custom" hidden>
-      <div class="dimensions">${['Ширина, м','Длина, м'].map((name,i)=>`<label>${name}<input required inputmode="decimal" pattern="(([2-9]|1[0-9])([,.][0-9]0?)?|20([,.]00?)?)" title="От 2 до 20 м с шагом 0,1 м" value="${i?'4,50':'6,00'}"></label>`).join('')}</div>
-      <a id="builder" href="/studio/#builder" hidden>Нарисовать план по сетке</a>
       <small id="explain"></small>
       <div class="list">${catalog.map(([name,w,h,n])=>`<div><span>${name}<small>${w} × ${h} см</small></span><button type="button" aria-label="Убрать: ${name}">−</button><output>${n}</output><button type="button" aria-label="Добавить: ${name}">+</button></div>`).join('')}</div>
      </div>
      <small id="privacy" hidden>Для распознавания отправим описание и прикреплённые фото в DSLab. Не указывайте личные данные.</small>
      <div id="issue" role="alert"></div><button class="primary" id="submit">Рассчитать варианты ${icon('arrow')}</button>
     </form>
-    <div class="divider">Или откройте готовый план</div>
     <div class="actions"><button id="upload">${icon('upload')}Загрузить JSON</button><button id="demo">Попробовать пример ${icon('arrow')}</button></div>
     <input id="json" type="file" accept=".json,application/json" hidden>
    </div>
@@ -100,52 +99,31 @@ export function mountStart({onFile,onDemo,onCreate}){
    <div class="drawing" role="img"></div>
    <div class="switch" role="group" aria-label="Вариант примера"><button aria-pressed="true">Без изменений</button><button aria-pressed="false">С перепланировкой</button></div>
   </div>
- </div></dialog>`
+ </div><iframe hidden title="Конструктор квартиры"></iframe></dialog>`
  document.body.append(host)
- const dialog=$('dialog'), drawing=$('.drawing'), dims=all('.dimensions input'), error=$('#issue'), text=$('#text'), submit=$('#submit')
+ const dialog=$('dialog'), drawing=$('.drawing'), error=$('#issue'), text=$('#text'), submit=$('#submit')
  let mode='text', sample, result, after=false, photos=[], speech, resizing=false, sending=false
  const counts=all('output')
  function choices(){return counts.flatMap((out,i)=>{
   const [name,w,h]=catalog[i], count=Number(out.value)
   return count?[{name,size:[w,h],count}]:[]
  })}
- function room(){
-  const [w,h]=dims.map(el=>Math.round(Number(el.value.replace(',','.'))*100)), x=10*Math.floor((w-90)/20), y=10*Math.floor((w-140)/20)
-  const items=choices().flatMap(({name,size,count})=>Array.from({length:count},()=>({name,size,required:true})))
-  return {id:'R01',name:'Моя комната',outline:[[0,0],[w,0],[w,h],[0,h]],entry:[x,0,x+90,0],windows:[[y,h,y+140,h]],walls:[],wishes:[],furniture:items.map((item,i)=>({...item,id:`F${i+1}`}))}
- }
  function draw(animate=true){
-  const own=mode==='room'
-  $('.switch').hidden=own||!sample
-  if(own&&dims.some(el=>!el.validity.valid)){
-   $('#sheet').textContent='Моя комната';$('#area').textContent='';drawing.textContent='Укажите размеры от 2 до 20 м с шагом 0,1 м.';return
-  }
-  const a=own?room():sample
-  if(!a)return
+  const a=sample
+  $('.switch').hidden=false
   const [w,h]=[0,1].map(i=>Math.max(...a.outline.map(p=>p[i])))
-  $('#sheet').textContent=own?'Моя комната':'Пример  /  '+a.id
+  $('#sheet').textContent='Пример  /  '+a.id
   $('#area').textContent=(w*h/10000).toLocaleString('ru')+' м²'
   drawing.setAttribute('aria-label',`${a.name}, ${metres(w)} на ${metres(h)}`)
-  drawing.innerHTML=plan(a,own?{}:result,!own&&after)
+  drawing.innerHTML=plan(a,result,after)
   const svg=$('.drawing svg')
-  if(own){
-   svg.querySelector('defs').insertAdjacentHTML('beforeend',`
-    <pattern id="room-grid" width="100" height="100" patternUnits="userSpaceOnUse">
-     <rect width="100" height="100" fill="#f8faf6"/>
-     <path d="${Array.from({length:9},(_,i)=>`M${(i+1)*10} 0v100M0 ${(i+1)*10}h100`).join('')}" stroke="#16574d" opacity=".14" vector-effect="non-scaling-stroke"/>
-     <path d="M0 100V0H100" fill="none" stroke="#16574d" opacity=".45" stroke-width="2" vector-effect="non-scaling-stroke"/>
-    </pattern>`)
-   svg.querySelector('polygon').setAttribute('fill','url(#room-grid)')
-  }
   svg.setAttribute('inert','')
   svg.classList.toggle('build',animate)
   all('.item').forEach((el,i)=>{el.removeAttribute('tabindex');el.style.setProperty('--i',i)})
-  if(!own){
-   const zones=after?[[280,340,38.08],[740,300,24.48]]:[[175,340,23.8],[455,340,14.28],[740,185,12.96],[740,455,11.52]]
-   const light=a.windows.filter(([,y])=>!y).map(([x,,end])=>`<path d="M${x} 10h${end-x}l70 245h-${end-x}Z" fill="url(#sun)"/>`).join('')
-   $('.furn').insertAdjacentHTML('beforebegin',`<defs><linearGradient id="sun" x2="0%" y2="100%"><stop stop-color="#fffef4" stop-opacity=".84"/><stop offset="1" stop-color="#fffef4" stop-opacity="0"/></linearGradient></defs>${light}`)
-   svg.insertAdjacentHTML('beforeend',zones.map(([x,y,n])=>`<text class="zone" x="${x}" y="${y}" text-anchor="middle">${n.toLocaleString('ru')} м²</text>`).join(''))
-  }
+  const zones=after?[[280,340,38.08],[740,300,24.48]]:[[175,340,23.8],[455,340,14.28],[740,185,12.96],[740,455,11.52]]
+  const light=a.windows.filter(([,y])=>!y).map(([x,,end])=>`<path d="M${x} 10h${end-x}l70 245h-${end-x}Z" fill="url(#sun)"/>`).join('')
+  $('.furn').insertAdjacentHTML('beforebegin',`<defs><linearGradient id="sun" x2="0%" y2="100%"><stop stop-color="#fffef4" stop-opacity=".84"/><stop offset="1" stop-color="#fffef4" stop-opacity="0"/></linearGradient></defs>${light}`)
+  svg.insertAdjacentHTML('beforeend',zones.map(([x,y,n])=>`<text class="zone" x="${x}" y="${y}" text-anchor="middle">${n.toLocaleString('ru')} м²</text>`).join(''))
  }
  async function example(){
   const [batch,results]=await Promise.all(['../docs/Metrazh_Start_Data/batch.json','../results.json'].map(async path=>{
@@ -157,7 +135,7 @@ export function mountStart({onFile,onDemo,onCreate}){
   draw()
  }
  $('.switch').hidden=true
- example().catch(()=>{sample=null;if(mode!=='room')drawing.textContent='Не удалось загрузить чертёж примера.'})
+ example().catch(()=>{drawing.textContent='Не удалось загрузить чертёж примера.'})
  all('.switch button').forEach((b,i)=>b.onclick=()=>{
   if(after===!!i)return
   const previous=new Map(all('.item').map(el=>[el.getAttribute('aria-label'),getComputedStyle(el).transform]))
@@ -175,8 +153,28 @@ export function mountStart({onFile,onDemo,onCreate}){
   })
   all('.zone').forEach(el=>el.animate([{opacity:0},{opacity:1}],{duration:360,delay:after?1200:700,fill:'backwards'}))
  })
- dims.forEach(el=>el.oninput=()=>draw(false))
+ const builder=$('#builder'), studio=$('iframe'), layout=$('.layout')
+ builder.onclick=()=>{
+  speech?.abort();error.textContent=''
+  layout.hidden=true;studio.hidden=false
+  if(!studio.src)studio.src='/studio/#builder'
+  studio.focus()
+ }
+ function closeStudio(){
+  studio.hidden=true;layout.hidden=false;builder.focus()
+ }
+ window.addEventListener('message',({origin,source,data})=>{
+  if(origin!==location.origin||source!==studio.contentWindow||studio.hidden||!dialog.open)return
+  if(data?.type==='metrazh:close')closeStudio()
+  if(data?.type==='metrazh:solve'){
+   const a=data.apartment
+   if(typeof a?.id!=='string'||!a.id.trim()||!Array.isArray(a.outline)||!Array.isArray(a.furniture))return
+   closeStudio()
+   run(()=>onCreate('solve',a))
+  }
+ })
  function refresh(){
+  builder.disabled=sending
   const total=counts.reduce((sum,o)=>sum+Number(o.value),0)
   counts.forEach(out=>{out.previousElementSibling.disabled=out.value==='0';out.nextElementSibling.disabled=total>=14})
   $('#attach').disabled=sending||photos.length>=photoLimit
@@ -184,20 +182,18 @@ export function mountStart({onFile,onDemo,onCreate}){
   all('.remove-photo').forEach(button=>button.disabled=sending)
   submit.disabled=sending||(mode==='text'?resizing||!!speech:!total)
   $('#privacy').hidden=mode!=='text'||(!photos.length&&!text.value.trim())
-  $('#builder').hidden=mode!=='room'
-  $('#explain').textContent=(mode==='room'?'Шаг сетки 10 см. Вход снизу, окно сверху.':'Размер комнаты подберём по мебели.')+` Выбрано: ${total} из 14.`
+  $('#explain').textContent=`Размер комнаты подберём по мебели. Выбрано: ${total} из 14.`
  }
  counts.forEach(o=>{
   o.previousElementSibling.onclick=()=>{o.value--;refresh()}
   o.nextElementSibling.onclick=()=>{o.value++;refresh()}
  })
- all('.tabs button').forEach(b=>b.onclick=()=>{
+ all('[data-mode]').forEach(b=>b.onclick=()=>{
   if(mode===b.dataset.mode)return
   mode=b.dataset.mode;error.textContent='';speech?.abort()
-  all('.tabs button').forEach(el=>el.setAttribute('aria-pressed',el===b))
-  $('.prompt').hidden=mode!=='text';$('.custom').hidden=mode==='text';$('.dimensions').hidden=mode!=='room'
-  dims.forEach(el=>el.disabled=mode!=='room')
-  refresh();draw(false)
+  all('[data-mode]').forEach(el=>el.setAttribute('aria-pressed',el===b))
+  $('.prompt').hidden=mode!=='text';$('.custom').hidden=mode==='text'
+  refresh()
  })
  text.oninput=refresh
  refresh()
@@ -384,10 +380,9 @@ export function mountStart({onFile,onDemo,onCreate}){
     const image=await photoSheet(photos)
     clarify({...(value&&{text:value}),...(image&&{image})})
    })
-  }else if(mode==='room')run(()=>onCreate('solve',room()))
-  else run(()=>onCreate('generate',{furniture:choices()}))
+  }else run(()=>onCreate('generate',{furniture:choices()}))
  }
- dialog.oncancel=e=>e.preventDefault()
+ dialog.oncancel=e=>{e.preventDefault();if(!studio.hidden)closeStudio()}
  function show(){if(!dialog.open){dialog.showModal();dialog.scrollTop=0}}
  function hide(){speech?.abort();dialog.close()}
  show();return {show,hide}

@@ -28,8 +28,23 @@ let flip = 0
 const heroTimer = window.setInterval(() => { heroVariant.value = ++flip % 2 ? 'remodel' : 'base' }, 4200)
 onBeforeUnmount(() => clearInterval(heroTimer))
 
-const mode = ref<'file' | 'words' | 'build'>(location.hash === '#builder' ? 'build' : 'file')
+const standalone = location.hash === '#builder'
+const embedded = standalone && window.parent !== window
+function closeBuilder() {
+  window.parent.postMessage({ type: 'metrazh:close' }, location.origin)
+}
+function solve(a: Apartment) {
+  if (!embedded) return emit('solve', a)
+  window.parent.postMessage({ type: 'metrazh:solve', apartment: JSON.parse(JSON.stringify(a)) }, location.origin)
+}
+const mode = ref<'file' | 'words' | 'build'>(standalone ? 'build' : 'file')
 const drawn = ref<Apartment | null>(null)
+const choosing = ref(false)
+function showStep(plan?: Apartment) {
+  if (plan) drawn.value = plan
+  choosing.value = !!plan
+  if (standalone) window.scrollTo(0, 0)
+}
 const drag = ref(false)
 const fileInput = ref<HTMLInputElement>()
 
@@ -142,12 +157,12 @@ function back() {
   index.value--
 }
 function escape(e: KeyboardEvent) {
+  if (embedded && e.key === 'Escape' && !e.isComposing) return closeBuilder()
   if (e.key !== 'Escape' || e.isComposing || mode.value !== 'words') return
   if (pending.value) pending.value.abort()
   else if (current.value && !locked.value) back()
 }
 onMounted(() => {
-  if (mode.value === 'build') document.getElementById('builder')?.scrollIntoView()
   window.addEventListener('paste', pasteImage)
   window.addEventListener('keydown', escape)
 })
@@ -159,12 +174,15 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="start">
-    <header v-if="hasWork" class="top">
+  <div class="start" :class="{ standalone }">
+    <header v-if="standalone || hasWork" class="top">
+      <button v-if="embedded" class="btn btn--small" @click="closeBuilder">× Закрыть</button>
+      <a v-else-if="standalone" href="/" class="btn btn--small">← На главную</a>
+      <h2 v-if="standalone && !embedded" id="entry-title">{{ choosing ? 'Выбор мебели' : 'План квартиры' }}</h2>
       <button v-if="hasWork" class="btn btn--small" @click="emit('back')">Вернуться к квартирам</button>
     </header>
 
-    <section class="hero">
+    <section v-if="!standalone" class="hero">
       <div class="copy">
         <h1>Метраж</h1>
         <p class="lede">
@@ -187,8 +205,8 @@ onBeforeUnmount(() => {
       </figure>
     </section>
 
-    <section id="builder" class="entry" aria-labelledby="entry-title">
-      <div class="entry-head">
+    <section class="entry" :aria-labelledby="embedded ? undefined : 'entry-title'">
+      <div v-if="!standalone" class="entry-head">
         <h2 id="entry-title">С чего начнём</h2>
         <div class="seg" role="tablist" aria-label="Способ задать квартиру">
           <button role="tab" :aria-selected="mode === 'file'" :aria-pressed="mode === 'file'" @click="mode = 'file'">Файл batch.json</button>
@@ -259,9 +277,9 @@ onBeforeUnmount(() => {
       </div>
 
       <div v-else class="panel">
-        <PlanDrawer v-if="!drawn" @done="a => (drawn = a)" />
-        <PlanBuilder v-else :busy="busy" :geometry="drawn" @back="drawn = null"
-                     @solve="a => emit('solve', a)" @generate="i => emit('generate', i)" />
+        <PlanDrawer v-show="!choosing" @done="showStep" />
+        <PlanBuilder v-if="drawn" v-show="choosing" :busy="busy" :geometry="drawn" :embedded="embedded" @back="showStep()"
+                     @solve="solve" @generate="i => emit('generate', i)" />
       </div>
     </section>
   </div>
@@ -292,6 +310,15 @@ figcaption b { color: var(--ink); font-weight: 600; }
 .entry-head { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between; margin-bottom: 22px; }
 h2 { font-size: clamp(24px, 3vw, 34px); }
 .panel { animation: in .3s ease-out; }
+.start.standalone { max-width: none; padding: 8px clamp(12px, 2vw, 32px) 12px; }
+.standalone .top { justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.standalone .top a { text-decoration: none; min-height: 40px; }
+.standalone h2 { font-size: clamp(16px, 2vw, 24px); }
+.standalone .entry { margin: 0; padding: 0; border: 0; }
+.standalone .panel { animation: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .standalone .builder { animation: in .28s ease-out; }
+}
 @keyframes in { from { opacity: 0; transform: translateY(6px); } }
 
 .file { display: grid; grid-template-columns: 1.4fr 1fr; gap: 20px; }
