@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { MaquetteScene, type ScenePlans } from '../scene'
-import type { Apartment, Placed, Variant } from '../types'
+import { MaquetteScene, type ScenePlans, type WalkPose, type WalkState } from '../scene'
+import type { Apartment, Furniture, Placed, Variant } from '../types'
 
 const props = withDefaults(defineProps<{
   apt: Apartment
@@ -17,7 +17,8 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   move: [p: Placed]; select: [id: string]
-  walk: [s: { locked: boolean; holding: string; aim: string } | null]; tourEnd: []
+  walk: [s: WalkState | null]; tourEnd: []
+  walkPose: [pose: WalkPose]; placeNew: [item: Furniture, placed: Placed]
   person: [x: number, y: number]; look: [on: boolean]
 }>()
 const host = ref<HTMLDivElement>()
@@ -25,9 +26,12 @@ let scene: MaquetteScene | null = null
 let lastAptId = ''
 let lastBuild = -1
 
+// Сохраняем предыдущий состав для сравнения в updatePlans даже при push в реактивный массив.
+function sceneApartment() { return { ...props.apt, furniture: [...props.apt.furniture] } }
+
 function load(assemble: boolean) {
   if (!scene) return
-  scene.setApartment(props.apt, props.plans, props.variant, assemble)
+  scene.setApartment(sceneApartment(), props.plans, props.variant, assemble)
   lastAptId = props.apt.id
   lastBuild = props.buildKey
 }
@@ -35,6 +39,8 @@ function load(assemble: boolean) {
 onMounted(() => {
   scene = new MaquetteScene(host.value!)
   scene.onMove = p => emit('move', p)
+  scene.onPlaceNew = (item, placed) => emit('placeNew', item, placed)
+  scene.onWalkPose = pose => emit('walkPose', pose)
   scene.onSelect = id => emit('select', id)
   scene.onWalkState = st => emit('walk', st)
   scene.onWalkExit = () => emit('walk', null)
@@ -48,13 +54,17 @@ onMounted(() => {
   scene.setHighlights(props.highlights, props.selected)
 })
 
-onBeforeUnmount(() => scene?.dispose())
+onBeforeUnmount(() => {
+  scene?.stopWalk()
+  scene?.stopLook()
+  scene?.dispose()
+})
 
 watch(() => [props.apt.id, props.buildKey] as const, ([id, key]) => {
   if (id !== lastAptId || key !== lastBuild) load(true)
 })
 watch(() => [props.plans, props.apt.furniture, props.apt.walls], () => {
-  if (props.apt.id === lastAptId) scene?.updatePlans(props.plans, props.apt)
+  if (props.apt.id === lastAptId) scene?.updatePlans(props.plans, sceneApartment())
 }, { deep: true })
 watch(() => props.variant, v => scene?.setVariant(v))
 watch(() => props.fullWalls, v => scene?.setWallMode(v))
@@ -76,6 +86,9 @@ defineExpose({
   focus: (x: number, y: number) => scene?.focus(x, y),
   setJoystick: (x: number, y: number) => scene?.setJoystick(x, y),
   coarse: () => scene?.coarse ?? false,
+  visitRoom: (id: number) => scene?.visitRoom(id),
+  jump: () => scene?.jump(),
+  placeNew: (slot: number) => scene?.placeNew(slot),
   grab: () => scene?.grab(),
   rotateHeld: () => scene?.rotateHeldItem(),
 })

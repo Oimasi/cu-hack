@@ -3,14 +3,19 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { PointerLockControls } from 'three/examples/jsm/controls/PointerLockControls.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js'
+import { CATALOG } from './catalog'
 import { buildFurniture } from './furniture3d'
 import {
-  bbox, computeRooms, fmtArea, footprint, outlineEdges, pointInPolygon, roomAt, rotated, snap, solidParts, wallsFor,
+  bbox, computeRooms, fmtArea, footprint, outlineEdges, pointInPolygon, roomAt, GRID, snap, solidParts, wallsFor,
   type Box, type ShownWall,
 } from './geometry'
-import type { Apartment, Placed, Plan, RemodelPlan, Seg, Variant } from './types'
+import type { Apartment, Furniture, Placed, Plan, Pt, RemodelPlan, Seg, Variant } from './types'
 
 export interface ScenePlans { base: Plan | null; remodel: Plan | null }
+
+export interface WalkPose { x: number; y: number; yaw: number }
+export interface WalkState { locked: boolean; holding: string; aim: string; blocked: boolean; message: string }
+type ViewBackup = { pos: THREE.Vector3; target: THREE.Vector3; wallH: number }
 
 const FULL_H = 2.7
 const CUT_H = 1.25
@@ -72,12 +77,15 @@ export class MaquetteScene {
   private raycaster = new THREE.Raycaster()
   private reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
   private walk: {
-    plc: PointerLockControls; keys: Set<string>; saved: { pos: THREE.Vector3; target: THREE.Vector3; wallH: number }
-    holding: string; last: number; blockers: [number, number, number, number][]
+    plc: PointerLockControls; keys: Set<string>; saved: ViewBackup; off: () => void
+    dragLook: boolean; tapAt: number; last: number; velocity: THREE.Vector2; eye: number; height: number; rise: number
+    holding: string; angle: Placed['angle']; blocked: boolean; aim: string
+    message: string; messageUntil: number; guides: ReturnType<MaquetteScene['makeGuides']>
   } | null = null
+  private lastPose = -Infinity
   private touring = false
   private occluders: { obj: THREE.Object3D; mats: THREE.MeshStandardMaterial[]; fade: number }[] = []
-  private look: { x: number; y: number; yaw: number; pitch: number; drag: { x: number; y: number } | null } | null = null
+  private look: (WalkPose & { pitch: number; saved: ViewBackup }) | null = null
   private person?: THREE.Group
   private placing = false
   private joy = { x: 0, y: 0 }
@@ -86,7 +94,9 @@ export class MaquetteScene {
   onPersonPlaced: (x: number, y: number) => void = () => {}
   onLookState: (on: boolean) => void = () => {}
   editable = true
-  onWalkState: (s: { locked: boolean; holding: string; aim: string }) => void = () => {}
+  onWalkState: (s: WalkState) => void = () => {}
+  onWalkPose: (pose: WalkPose) => void = () => {}
+  onPlaceNew: (item: Furniture, placed: Placed) => void = () => {}
   onWalkExit: () => void = () => {}
   onTourEnd: () => void = () => {}
   onSelect: (id: string) => void = () => {}
@@ -674,7 +684,7 @@ export class MaquetteScene {
         m.emissiveIntensity = bad ? 0.25 + 0.35 * pulse : sel ? 0.18 : 0
       }
     }
-    if (!this.walk && !this.touring) this.controls.update()
+    if (!this.walk && !this.look && !this.touring) this.controls.update()
     this.renderer.render(this.scene, this.camera)
     this.labels.render(this.scene, this.camera)
   }
@@ -710,155 +720,412 @@ export class MaquetteScene {
     return { x: (x1 + x2) / 2 + nx * 70, y: (y1 + y2) / 2 + ny * 70, nx, ny }
   }
 
-  startWalk(from?: { x: number; y: number; yaw: number }) {
-    if (!this.apt || this.walk) return
+  private enterFirstPerson(): ViewBackup {
     this.stopTour()
-    const lookFrom = this.look
-    if (this.look) { this.look = null; this.onLookState(false) }
-    from ??= lookFrom ? { x: lookFrom.x, y: lookFrom.y, yaw: lookFrom.yaw } : undefined
+    this.placing = false
+    // Завершаем сборку и перелёт камеры до того, как отдадим управление игроку.
+    for (const tw of this.tweens) { tw.update(1); tw.done?.() }
+    this.tweens = []
     const saved = { pos: this.camera.position.clone(), target: this.controls.target.clone(), wallH: this.wallH }
     if (this.wallH !== FULL_H) { this.wallH = FULL_H; this.buildShell(); this.applyVariant(false) }
+    if (this.person) this.person.visible = false
     this.controls.enabled = false
-    this.setFov(true)
-    const plc = new PointerLockControls(this.camera, this.renderer.domElement)
-    const s = this.entryInside()
-    if (from) {
-      this.camera.position.set(this.wx(from.x), 1.6, this.wz(from.y))
-      this.camera.rotation.set(0, from.yaw, 0, 'YXZ')
-    } else {
-      this.camera.position.set(this.wx(s.x), 1.6, this.wz(s.y))
-      this.camera.lookAt(this.wx(s.x + s.nx * 300), 1.4, this.wz(s.y + s.ny * 300))
-    }
-    const keys = new Set<string>()
-    const kd = (e: KeyboardEvent) => {
-      keys.add(e.code)
-      if (e.code === 'KeyR' && this.walk?.holding) this.rotateHeld()
-      if (e.code === 'KeyE') this.walkClick()
-    }
-    const ku = (e: KeyboardEvent) => keys.delete(e.code)
-    window.addEventListener('keydown', kd)
-    window.addEventListener('keyup', ku)
-    plc.addEventListener('lock', () => this.emitWalk())
-    plc.addEventListener('unlock', () => this.emitWalk())
-    this.walk = { plc, keys, saved, holding: '', last: performance.now(), blockers: this.blockers() }
-    ;(this.walk as unknown as { off: () => void }).off = () => {
-      window.removeEventListener('keydown', kd)
-      window.removeEventListener('keyup', ku)
-    }
     this.labels.domElement.style.display = 'none'
-    if (!this.coarse) { try { plc.lock() } catch { /* блокировка курсора требует жеста пользователя */ } }
-    this.emitWalk()
+    this.setFov(true)
+    this.lastPose = -Infinity
+    return saved
   }
 
-  grab() { this.walkClick() }
-  rotateHeldItem() { if (this.walk?.holding) this.rotateHeld() }
+  private leaveFirstPerson(saved: ViewBackup) {
+    this.touchLook = null
+    this.setFov(false)
+    if (this.person) this.person.visible = true
+    this.labels.domElement.style.display = ''
+    this.camera.position.copy(saved.pos)
+    this.controls.target.copy(saved.target)
+    this.controls.enabled = true
+    if (saved.wallH !== this.wallH) { this.wallH = saved.wallH; this.buildShell(); this.applyVariant(false) }
+  }
 
-  lockWalk() { try { this.walk?.plc.lock() } catch { /* нет жеста */ } }
+  private emitPose(t: number) {
+    if (t - this.lastPose < 100) return
+    this.lastPose = t
+    const p = this.camera.position
+    this.onWalkPose({ x: this.px(p.x), y: this.py(p.z), yaw: this.camera.rotation.y })
+  }
+
+  startWalk(from?: WalkPose) {
+    if (!this.apt || this.walk) return
+    const look = this.look
+    const saved = look?.saved ?? this.enterFirstPerson()
+    if (look) { this.look = null; this.onLookState(false) }
+    const entry = this.entryInside()
+    const start = from ?? look ?? { ...entry, yaw: Math.atan2(-entry.nx, entry.ny) }
+    const [x, y] = this.freePoint(start.x, start.y) ?? [start.x, start.y]
+    this.camera.position.set(this.wx(x), 1.6, this.wz(y))
+    this.camera.rotation.set(look?.pitch ?? -0.34, start.yaw, 0, 'YXZ')
+
+    const el = this.renderer.domElement
+    const plc = new PointerLockControls(this.camera, el)
+    plc.minPolarAngle = 0.25
+    plc.maxPolarAngle = Math.PI - 0.25
+    const keys = new Set<string>()
+    const velocity = new THREE.Vector2()
+    const reset = () => { keys.clear(); velocity.set(0, 0); this.setJoystick(0, 0) }
+    const kd = (e: KeyboardEvent) => {
+      if ((!plc.isLocked && !this.walk?.dragLook) || e.metaKey || e.ctrlKey || e.altKey) return
+      if (e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable]')) return
+      if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault()
+      if (e.repeat) return
+      keys.add(e.code)
+      if (e.code === 'KeyR') this.rotateHeldItem()
+      if (e.code === 'KeyE') this.walkClick()
+      if (e.code === 'Space') this.jump()
+      if (e.code === 'Escape' && this.walk) {
+        if (plc.isLocked) plc.unlock()
+        else { this.walk.dragLook = false; reset(); this.emitWalk() }
+      }
+    }
+    const ku = (e: KeyboardEvent) => keys.delete(e.code)
+    let wheelAt = -Infinity
+    const wheel = (e: WheelEvent) => {
+      if (!this.walk?.holding || (!plc.isLocked && !this.walk.dragLook) || !e.deltaY) return
+      e.preventDefault()
+      if (e.timeStamp - wheelAt > 140) this.rotateHeldItem(e.deltaY < 0 ? -1 : 1)
+      wheelAt = e.timeStamp
+    }
+    const events = new AbortController()
+    const { signal } = events
+    window.addEventListener('keydown', kd, { signal })
+    window.addEventListener('keyup', ku, { signal })
+    window.addEventListener('blur', reset, { signal })
+    el.addEventListener('wheel', wheel, { passive: false, signal })
+    plc.addEventListener('lock', () => this.emitWalk())
+    plc.addEventListener('unlock', () => { reset(); this.emitWalk() })
+    this.walk = {
+      plc, keys, saved, velocity, off: () => events.abort(), last: performance.now(),
+      dragLook: false, tapAt: 0, holding: '', aim: '', angle: 0, blocked: false, eye: 1.6, height: 0, rise: 0,
+      guides: this.makeGuides(), message: '', messageUntil: 0,
+    }
+    this.emitPose(performance.now())
+    this.emitWalk()
+    if (!this.coarse) this.lockWalk()
+  }
+
+  lockWalk() {
+    if (!this.walk || this.coarse) return
+    const w = this.walk
+    const fallback = () => {
+      if (this.walk !== w) return
+      w.dragLook = true
+      this.notifyWalk('Для обзора зажмите кнопку мыши и двигайте её')
+    }
+    try { this.renderer.domElement.requestPointerLock()?.catch(fallback) } catch { fallback() }
+  }
 
   stopWalk() {
     const w = this.walk
     if (!w) return
-    if (w.holding) w.holding = ''
-    ;(w as unknown as { off: () => void }).off()
+    w.off()
     if (w.plc.isLocked) w.plc.unlock()
     w.plc.dispose()
+    this.setJoystick(0, 0)
+    this.clearGroup(w.guides.group)
+    w.guides.group.removeFromParent()
+    this.restoreHeld()
     this.walk = null
-    this.setFov(false)
-    this.labels.domElement.style.display = ''
-    this.camera.position.copy(w.saved.pos)
-    this.controls.target.copy(w.saved.target)
-    this.controls.enabled = true
-    if (w.saved.wallH !== this.wallH) { this.wallH = w.saved.wallH; this.buildShell(); this.applyVariant(false) }
+    this.leaveFirstPerson(w.saved)
     this.onWalkExit()
   }
 
-  private emitWalk(aim = '') {
-    if (!this.walk) return
+  private emitWalk() {
+    const w = this.walk
+    if (!w) return
     const name = (id: string) => this.apt?.furniture.find(f => f.id === id)?.name ?? ''
-    this.onWalkState({ locked: this.walk.plc.isLocked || this.coarse, holding: name(this.walk.holding), aim: name(aim) })
+    this.onWalkState({
+      locked: document.pointerLockElement === this.renderer.domElement || this.coarse || w.dragLook,
+      holding: name(w.holding), aim: name(w.aim), blocked: w.blocked, message: w.message,
+    })
   }
 
-  private aimed(): string {
-    this.raycaster.setFromCamera(new THREE.Vector2(0, 0), this.camera)
-    const targets: THREE.Object3D[] = []
-    this.items.forEach(it => { if (it.group.visible) targets.push(it.group) })
+  private notifyWalk(message: string) {
+    if (!this.walk) return
+    this.walk.message = message
+    this.walk.messageUntil = performance.now() + 2000
+    this.emitWalk()
+  }
+
+  private makeGuides() {
+    const group = new THREE.Group()
+    const box = new THREE.BoxGeometry()
+    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(box), new THREE.LineBasicMaterial({
+      color: COLORS.added, toneMapped: false, transparent: true, depthWrite: false,
+    }))
+    // Мягкий ореол вдоль рёбер без постобработки всего кадра.
+    const glow = new THREE.Mesh(box, new THREE.ShaderMaterial({
+      uniforms: { tint: { value: new THREE.Color(COLORS.added) } },
+      transparent: true, depthWrite: false,
+      vertexShader: 'varying vec2 v; void main(){ v = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+      fragmentShader: `varying vec2 v; uniform vec3 tint;
+        void main() {
+          vec2 d = min(v, 1. - v);
+          gl_FragColor = vec4(tint, .55 * exp(-min(d.x, d.y) * 48.));
+          #include <colorspace_fragment>
+        }`,
+    }))
+    edges.add(glow)
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshBasicMaterial({
+      transparent: true, opacity: 0.3, depthWrite: false, toneMapped: false,
+    }))
+    const rim = new THREE.LineSegments(new THREE.EdgesGeometry(floor.geometry), new THREE.LineBasicMaterial({
+      transparent: true, opacity: 0.85, depthWrite: false, depthTest: false, toneMapped: false,
+    }))
+    floor.rotation.x = -Math.PI / 2
+    rim.renderOrder = 1
+    floor.add(rim)
+    edges.visible = floor.visible = false
+    group.add(edges, floor)
+    this.root.add(group)
+    return { group, edges, floor, rim }
+  }
+
+  private aimed() {
+    this.camera.updateMatrixWorld()
+    this.raycaster.setFromCamera(new THREE.Vector2(), this.camera)
+    const targets: THREE.Object3D[] = this.occluders.filter(o => o.obj.visible).map(o => o.obj)
+    this.items.forEach(it => {
+      if (it.group.visible) targets.push(...it.model.children.filter(child => child !== it.decal))
+    })
     const hit = this.raycaster.intersectObjects(targets, true)[0]
     return hit && hit.distance < 3.5 ? (hit.object.userData.itemId as string) ?? '' : ''
+  }
+
+  private updateAim() {
+    const w = this.walk!
+    const id = this.aimed()
+    const item = this.items.get(id)
+    w.guides.edges.visible = !!item
+    if (item) {
+      const bounds = new THREE.Box3().setFromObject(item.model).expandByScalar(0.012)
+      bounds.getCenter(w.guides.edges.position)
+      bounds.getSize(w.guides.edges.scale)
+    }
+    if (w.aim !== id) { w.aim = id; this.emitWalk() }
+  }
+
+  grab() { this.walkClick() }
+
+  jump() {
+    const w = this.walk
+    if (w && !w.height && !w.rise) w.rise = 2.55
+  }
+
+  rotateHeldItem(direction = 1) {
+    const w = this.walk
+    if (!w?.holding) return
+    w.angle = ((w.angle + direction * 90 + 360) % 360) as Placed['angle']
+    this.previewHeld()
+  }
+
+  private restoreHeld() {
+    const w = this.walk!
+    const item = this.items.get(w.holding)
+    const target = item && this.targetPose(w.holding, this.currentPlan())
+    if (item && target) this.setPose(item, { ...target, visible: 1 })
+    if (item) item.decal.visible = true
+    w.holding = ''
+    w.blocked = false
+    w.guides.floor.visible = false
   }
 
   private walkClick() {
     const w = this.walk
     if (!w) return
-    if (!w.plc.isLocked && !this.coarse) { this.lockWalk(); return }
-    if (w.holding) { w.holding = ''; this.emitWalk(); return }
+    if (!w.plc.isLocked && !this.coarse && !w.dragLook) { this.lockWalk(); return }
     if (!this.editable) return
-    const id = this.aimed()
-    if (id) { w.holding = id; this.onSelect(id); this.emitWalk() }
+    if (w.holding) {
+      const placed = this.previewHeld()
+      if (!placed || w.blocked) return
+      this.onMove(placed)
+      this.restoreHeld()
+    } else {
+      const id = this.aimed()
+      const p = this.currentPlan()?.items.find(i => i.id === id)
+      if (!p) return
+      w.holding = id
+      w.angle = p.angle
+      w.aim = w.message = ''
+      w.guides.edges.visible = false
+      this.onSelect(id)
+      this.previewHeld()
+    }
+    this.emitWalk()
   }
 
-  private rotateHeld() {
+  private inFront(f: Furniture, angle: Placed['angle']) {
+    const p = { id: f.id, x: 0, y: 0, angle }
+    const { w, h } = footprint(f, p)
+    const { x, z } = this.camera.position
+    const dx = -Math.sin(this.camera.rotation.y), dy = Math.cos(this.camera.rotation.y)
+    const reach = 80 + (Math.abs(dx) * w + Math.abs(dy) * h) / 2
+    p.x = snap(this.px(x) + dx * reach - w / 2)
+    p.y = snap(this.py(z) + dy * reach - h / 2)
+    return p
+  }
+
+  private occupied() {
+    const boxes: Box[] = []
+    for (const p of this.currentPlan()?.items ?? []) {
+      if (p.id === this.walk?.holding) continue
+      const f = this.apt!.furniture.find(f => f.id === p.id)
+      if (f) boxes.push(footprint(f, p))
+    }
+    return boxes
+  }
+
+  private canPlace({ x, y, w, h }: Box) {
+    const cx = x + w / 2, cy = y + h / 2
+    if (!pointInPolygon(cx, cy, this.apt!.outline)) return false
+    if (this.occupied().some(b => x < b.x + b.w && x + w > b.x && y < b.y + b.h && y + h > b.y)) return false
+    const px = this.px(this.camera.position.x), py = this.py(this.camera.position.z)
+    for (const [x1, y1, x2, y2] of this.blockers()) {
+      // Касание края допустимо. Проверяем также путь до центра, чтобы не ставить сквозь стену.
+      if (Math.min(x1, x2) < x + w && Math.max(x1, x2) > x && Math.min(y1, y2) < y + h && Math.max(y1, y2) > y) return false
+      const vertical = x1 === x2
+      const k = vertical ? (x1 - px) / (cx - px) : (y1 - py) / (cy - py)
+      if (k > 0 && k < 1) {
+        const at = vertical ? py + k * (cy - py) : px + k * (cx - px)
+        const [a, b] = vertical ? [y1, y2] : [x1, x2]
+        if (at >= Math.min(a, b) && at <= Math.max(a, b)) return false
+      }
+    }
+    return true
+  }
+
+  private previewHeld() {
     const w = this.walk!
-    const f = this.apt!.furniture.find(x => x.id === w.holding)
-    const p = this.currentPlan()?.items.find(i => i.id === w.holding)
-    if (f && p) this.onMove(rotated(f, p))
+    const f = this.apt!.furniture.find(f => f.id === w.holding)
+    const item = this.items.get(w.holding)
+    if (!f || !item || !this.currentPlan()?.items.some(p => p.id === w.holding)) {
+      this.restoreHeld()
+      this.emitWalk()
+      return
+    }
+    const p = this.inFront(f, w.angle)
+    const fp = footprint(f, p)
+    const blocked = !this.canPlace(fp)
+    const x = this.wx(p.x + fp.w / 2), z = this.wz(p.y + fp.h / 2)
+    this.setPose(item, { x, z, rot: -p.angle * Math.PI / 180, visible: 1 }, 0.18)
+    item.decal.visible = false
+    const { floor, rim } = w.guides
+    floor.visible = true
+    floor.position.set(x, 0.014, z)
+    floor.scale.set(fp.w / 100, fp.h / 100, 1)
+    floor.material.color.setHex(blocked ? COLORS.removed : COLORS.added)
+    rim.material.color.copy(floor.material.color)
+    if (blocked !== w.blocked) { w.blocked = blocked; this.emitWalk() }
+    return p
   }
 
-  private collides(x: number, y: number) {
+  placeNew(slot: number) {
+    const w = this.walk, apt = this.apt, c = CATALOG[slot]
+    if (!w || !apt || !c || w.holding || !this.editable) return
+    if (!this.currentPlan()) return this.notifyWalk('Нет плана для расстановки')
+    if (apt.furniture.length >= 14) return this.notifyWalk('В квартире уже 14 предметов')
+    const stem = c.name[0].toUpperCase()
+    let n = 1
+    while (apt.furniture.some(f => f.id === stem + n)) n++
+    const item: Furniture = { id: stem + n, name: c.name, size: [...c.size], required: true }
+    const p = this.inFront(item, 0)
+    if (!this.canPlace(footprint(item, p))) return this.notifyWalk('Здесь мало места. Выберите другое место')
+    this.onPlaceNew(item, p)
+    this.notifyWalk('Поставлено · ' + c.name)
+  }
+
+  private collides(x: number, y: number, walls: Seg[], furniture: Box[]) {
     if (!pointInPolygon(x, y, this.apt!.outline)) return true
     const r = 22
-    for (const [x1, y1, x2, y2] of this.walk!.blockers) {
+    for (const [x1, y1, x2, y2] of walls) {
       const dx = x2 - x1, dy = y2 - y1
       const k = Math.max(0, Math.min(1, ((x - x1) * dx + (y - y1) * dy) / (dx * dx + dy * dy || 1)))
       if (Math.hypot(x - (x1 + dx * k), y - (y1 + dy * k)) < r) return true
     }
-    return false
+    return furniture.some(b => Math.hypot(Math.max(b.x - x, 0, x - b.x - b.w), Math.max(b.y - y, 0, y - b.y - b.h)) < r)
+  }
+
+  private freePoint(x: number, y: number, roomId?: number): Pt | undefined {
+    const walls = this.blockers(), furniture = this.occupied()
+    if (roomId == null && !this.collides(x, y, walls, furniture)) return [x, y]
+    const map = computeRooms(this.apt!, wallsFor(this.apt!, this.variant, this.currentPlan()))
+    const room = map.rooms[roomId ?? roomAt(map, x, y)]
+    if (roomId != null && room) [x, y] = room.label
+    let best: Pt | undefined, distance = Infinity
+    const cells = room?.cellList ?? (roomId == null ? map.rooms.flatMap(r => r.cellList) : [])
+    for (const cell of cells) {
+      const cx = map.box.x + (cell % map.cols + 0.5) * GRID
+      const cy = map.box.y + (Math.floor(cell / map.cols) + 0.5) * GRID
+      const d = (cx - x) ** 2 + (cy - y) ** 2
+      if (d < distance && !this.collides(cx, cy, walls, furniture)) {
+        best = [cx, cy]; distance = d
+        if (!d) break
+      }
+    }
+    return best
+  }
+
+  visitRoom(id: number) {
+    if (!this.walk && !this.look) return false
+    const at = this.freePoint(0, 0, id)
+    if (!at) return false
+    const [x, y] = at
+    if (this.look) { this.look.x = x; this.look.y = y }
+    if (this.walk) {
+      this.walk.velocity.set(0, 0)
+      this.walk.height = this.walk.rise = 0
+    }
+    this.camera.position.set(this.wx(x), 1.6, this.wz(y))
+    this.lastPose = -Infinity
+    this.emitPose(performance.now())
+    if (this.walk?.holding) this.previewHeld()
+    else if (this.walk) this.updateAim()
+    return true
   }
 
   private walkTick(t: number) {
     const w = this.walk!
-    const dt = Math.min(0.05, (t - w.last) / 1000)
+    const dt = THREE.MathUtils.clamp((t - w.last) / 1000, 0, 0.05)
     w.last = t
-    w.blockers = this.blockers()
+    if (w.message && t >= w.messageUntil) this.notifyWalk('')
+    if (!w.plc.isLocked && !this.coarse && !w.dragLook) return
     const k = w.keys
-    const speed = (k.has('ShiftLeft') || k.has('ShiftRight') ? 2.6 : 1.4) * dt
-    const fwd = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0) + this.joy.y
-    const side = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0) + this.joy.x
-    if (fwd || side) {
-      const dir = new THREE.Vector3()
-      this.camera.getWorldDirection(dir)
-      dir.y = 0
-      dir.normalize()
-      const right = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 1, 0))
-      const mv = dir.multiplyScalar(fwd).add(right.multiplyScalar(side)).normalize().multiplyScalar(speed)
-      const cx = this.px(this.camera.position.x), cy = this.py(this.camera.position.z)
-      const nx = cx + mv.x * 100, ny = cy - mv.z * 100
-      // скольжение вдоль стен: пробуем по осям отдельно
-      if (!this.collides(nx, ny)) this.camera.position.set(this.wx(nx), 1.6, this.wz(ny))
-      else if (!this.collides(nx, cy)) this.camera.position.x = this.wx(nx)
-      else if (!this.collides(cx, ny)) this.camera.position.z = this.wz(ny)
+    const crouch = k.has('KeyC')
+    const speed = crouch ? 85 : k.has('ShiftLeft') || k.has('ShiftRight') ? 285 : 155
+    const fwd = Number(k.has('KeyW') || k.has('ArrowUp')) - Number(k.has('KeyS') || k.has('ArrowDown')) + this.joy.y
+    const side = Number(k.has('KeyD') || k.has('ArrowRight')) - Number(k.has('KeyA') || k.has('ArrowLeft')) + this.joy.x
+    const v = w.velocity
+    const yaw = this.camera.rotation.y
+    const scale = speed / Math.max(1, Math.hypot(side, fwd))
+    v.x = THREE.MathUtils.damp(v.x, scale * (side * Math.cos(yaw) - fwd * Math.sin(yaw)), 12, dt)
+    v.y = THREE.MathUtils.damp(v.y, scale * (side * Math.sin(yaw) + fwd * Math.cos(yaw)), 12, dt)
+    const pos = this.camera.position
+    if (v.lengthSq() > 0.1) {
+      const walls = this.blockers(), furniture = this.occupied()
+      const x = this.px(pos.x), y = this.py(pos.z)
+      const nx = x + v.x * dt, ny = y + v.y * dt
+      if (!this.collides(nx, y, walls, furniture)) pos.x = this.wx(nx)
+      else v.x = 0
+      if (!this.collides(this.px(pos.x), ny, walls, furniture)) pos.z = this.wz(ny)
+      else v.y = 0
     }
-    // лёгкое покачивание шага
-    this.camera.position.y = 1.6 + (fwd || side ? Math.sin(t / 140) * 0.015 : 0)
-
-    if (w.holding) {
-      const f = this.apt!.furniture.find(x => x.id === w.holding)
-      const p = this.currentPlan()?.items.find(i => i.id === w.holding)
-      if (f && p) {
-        const dir = new THREE.Vector3()
-        this.camera.getWorldDirection(dir)
-        dir.y = 0
-        dir.normalize()
-        const fp = footprint(f, p)
-        const reach = 0.6 + Math.max(fp.w, fp.h) / 200
-        const cxw = this.camera.position.x + dir.x * reach, czw = this.camera.position.z + dir.z * reach
-        const x = snap(this.px(cxw) - fp.w / 2), y = snap(this.py(czw) - fp.h / 2)
-        if (x !== p.x || y !== p.y) this.onMove({ ...p, x, y })
-      }
-    } else if (Math.floor(t / 120) !== Math.floor((t - dt * 1000) / 120)) {
-      this.emitWalk(this.aimed())
-    }
+    w.eye = THREE.MathUtils.damp(w.eye, crouch ? 1.1 : 1.6, 14, dt)
+    w.rise -= 9.81 * dt
+    w.height = Math.max(0, w.height + w.rise * dt)
+    if (!w.height) w.rise = 0
+    pos.y = w.eye + w.height
+    if (w.holding) this.previewHeld()
+    else if (t - this.lastPose >= 100) this.updateAim()
+    this.emitPose(t)
   }
-
 
   // ---------- вид из точки, человечек, орбита вокруг комнаты ----------
 
@@ -880,6 +1147,7 @@ export class MaquetteScene {
       e.y -= dx * k
       e.x = Math.max(-1.2, Math.min(1.2, e.x - dy * k))
       this.camera.quaternion.setFromEuler(e)
+      if (Math.abs(dx) + Math.abs(dy) > 2) this.walk.tapAt = 0
     }
   }
 
@@ -887,6 +1155,7 @@ export class MaquetteScene {
     const l = this.look!
     this.camera.position.set(this.wx(l.x), 1.6, this.wz(l.y))
     this.camera.rotation.set(l.pitch, l.yaw, 0, 'YXZ')
+    this.emitPose(performance.now())
   }
 
   startPlacing() {
@@ -921,33 +1190,19 @@ export class MaquetteScene {
   startLook() {
     const at = this.person?.userData.at as [number, number] | undefined
     if (!at) return
-    this.stopTour()
-    if (this.wallH !== FULL_H) {
-      ;(this as unknown as { lookSavedH: number }).lookSavedH = this.wallH
-      this.wallH = FULL_H; this.buildShell(); this.applyVariant(false)
-    }
-    ;(this as unknown as { lookSavedCam: [THREE.Vector3, THREE.Vector3] }).lookSavedCam = [this.camera.position.clone(), this.controls.target.clone()]
-    this.person!.visible = false
-    this.controls.enabled = false
-    this.setFov(true)
-    this.labels.domElement.style.display = 'none'
-    // смотрим в сторону центра квартиры
-    const yaw = Math.atan2(-(0 - this.wx(at[0])), -(0 - this.wz(at[1]))) + Math.PI
-    this.look = { x: at[0], y: at[1], yaw, pitch: -0.08, drag: null }
+    const saved = this.enterFirstPerson()
+    const [x, y] = this.freePoint(...at) ?? at
+    const yaw = Math.atan2(this.wx(x), this.wz(y))
+    this.look = { x, y, yaw, pitch: -0.22, saved }
+    this.applyLook()
     this.onLookState(true)
   }
 
   stopLook() {
     if (!this.look) return
+    const { saved } = this.look
     this.look = null
-    this.setFov(false)
-    if (this.person) this.person.visible = true
-    const saved = (this as unknown as { lookSavedCam?: [THREE.Vector3, THREE.Vector3] }).lookSavedCam
-    if (saved) { this.camera.position.copy(saved[0]); this.controls.target.copy(saved[1]) }
-    const h = (this as unknown as { lookSavedH?: number }).lookSavedH
-    if (h && h !== this.wallH) { this.wallH = h; this.buildShell(); this.applyVariant(false) }
-    this.controls.enabled = true
-    this.labels.domElement.style.display = ''
+    this.leaveFirstPerson(saved)
     this.onLookState(false)
   }
 
@@ -1137,11 +1392,11 @@ export class MaquetteScene {
         if (pt) this.placePerson(snap(this.px(pt.x)), snap(this.py(pt.z)))
         return
       }
-      if (this.look || (this.walk && !this.walk.plc.isLocked && this.coarse)) {
+      if (this.look || (this.walk && (this.coarse || this.walk.dragLook))) {
         if (this.walk && e.pointerType !== 'mouse' && e.clientX < el.clientWidth * 0.4) return
         this.touchLook = { id: e.pointerId, x: e.clientX, y: e.clientY }
         el.setPointerCapture(e.pointerId)
-        if (this.walk) (this.walk as unknown as { tapAt: number }).tapAt = performance.now()
+        if (this.walk) this.walk.tapAt = performance.now()
         return
       }
       if (this.walk) { this.walkClick(); return }
@@ -1183,8 +1438,8 @@ export class MaquetteScene {
     const end = (e: PointerEvent) => {
       if (this.touchLook && e.pointerId === this.touchLook.id) {
         this.touchLook = null
-        const w = this.walk as unknown as { tapAt?: number } | null
-        if (w?.tapAt && performance.now() - w.tapAt < 220) this.walkClick()
+        const w = this.walk
+        if (e.type === 'pointerup' && w?.tapAt && performance.now() - w.tapAt < 220) this.walkClick()
         return
       }
       if (!this.drag) return

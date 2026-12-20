@@ -5,11 +5,13 @@ import { computeRooms, fmtArea, rotated, totalArea, wallsFor } from '../geometry
 import {
   download, exportResults, inputsChanged, moveItem, planOf, recalc, selected, state, toast,
 } from '../store'
-import type { Placed, Variant } from '../types'
+import type { WalkPose, WalkState } from '../scene'
+import type { Furniture, Placed, Variant } from '../types'
 import AptRail from './AptRail.vue'
 import CommandBar from './CommandBar.vue'
 import Inspector from './Inspector.vue'
 import Maquette from './Maquette.vue'
+import MiniMap from './MiniMap.vue'
 import PlanSvg from './PlanSvg.vue'
 import ShareDialog from './ShareDialog.vue'
 import WalkHud from './WalkHud.vue'
@@ -23,7 +25,9 @@ const fullWalls = ref(false)
 const sel = ref('')
 const maq = ref<InstanceType<typeof Maquette>>()
 const share = ref<{ shot: string } | null>(null)
-const hud = ref<{ mode: 'walk' | 'look' | 'tour'; locked: boolean; holding: string; aim: string } | null>(null)
+const hud = ref<({ mode: 'walk' | 'look' | 'tour' } & WalkState) | null>(null)
+const pose = ref<WalkPose>()
+const idle = { locked: true, holding: '', aim: '', message: '', blocked: false }
 const personAt = ref<[number, number] | null>(null)
 const placing = ref(false)
 let userPicked = false
@@ -131,12 +135,13 @@ async function ensure3d() {
 }
 async function startWalk() {
   await ensure3d()
-  hud.value = { mode: 'walk', locked: false, holding: '', aim: '' }
+  userPicked = true
+  hud.value = { mode: 'walk', ...idle, locked: false }
   maq.value?.startWalk()
 }
 async function startTour() {
   await ensure3d()
-  hud.value = { mode: 'tour', locked: true, holding: '', aim: '' }
+  hud.value = { mode: 'tour', ...idle }
   maq.value?.tour()
 }
 function startPlacing() {
@@ -146,7 +151,8 @@ function startPlacing() {
 }
 function onPerson(x: number, y: number) { placing.value = false; personAt.value = [x, y] }
 function lookFromPerson() {
-  hud.value = { mode: 'look', locked: true, holding: '', aim: '' }
+  userPicked = true
+  hud.value = { mode: 'look', ...idle }
   maq.value?.startLook()
 }
 function exitMode() {
@@ -156,10 +162,23 @@ function exitMode() {
   hud.value = null
 }
 function goFromLook() {
-  hud.value = { mode: 'walk', locked: false, holding: '', aim: '' }
+  userPicked = true
+  hud.value = { mode: 'walk', ...idle, locked: false }
   maq.value?.startWalk()
 }
-function onWalk(s: { locked: boolean; holding: string; aim: string } | null) {
+function onPlaceNew(item: Furniture, placed: Placed) {
+  const s = st.value
+  if (!s) return
+  const plan = planOf(s, variant.value)
+  if (!plan || s.apt.furniture.some(f => f.id === item.id)) return
+  s.apt.furniture.push(item)
+  plan.items.push(placed)
+  inputsChanged(s)
+}
+function visitRoom(id: number) {
+  if (!maq.value?.visitRoom(id)) toast('В комнате нет свободного места')
+}
+function onWalk(s: WalkState | null) {
   if (!s) { if (hud.value?.mode === 'walk') hud.value = null; return }
   hud.value = { mode: 'walk', ...s }
 }
@@ -219,6 +238,7 @@ function exportAll() {
         <template v-if="view === '3d'">
           <Maquette ref="maq" :apt="st.apt" :plans="plans" :variant="variant" :build-key="st.buildKey"
                     :highlights="highlights" :selected="sel" :full-walls="fullWalls"
+                    @place-new="onPlaceNew" @walk-pose="pose = $event"
                     @move="onMove" @select="id => (sel = id)" @walk="onWalk" @look="onLook"
                     @tour-end="hud = null" @person="onPerson" />
           <div v-if="st.status === 'solving'" class="live chip chip--live"><span class="spin" />{{ st.phase || 'Считаем' }}</div>
@@ -261,9 +281,13 @@ function exportAll() {
               <button class="btn btn--small btn--light" @click="rotateSelected">Повернуть</button>
             </p>
           </template>
-          <WalkHud v-else :mode="hud.mode" :locked="hud.locked" :holding="hud.holding" :aim="hud.aim" :touch="touch"
+          <WalkHud v-else v-bind="hud" :touch="touch"
                    @exit="exitMode" @resume="maq?.lockWalk()" @go="goFromLook"
+                   @jump="maq?.jump()" @place="slot => maq?.placeNew(slot)"
                    @grab="maq?.grab()" @rotate="maq?.rotateHeld()" @joy="(x, y) => maq?.setJoystick(x, y)" />
+          <MiniMap v-if="pose && (hud?.mode === 'walk' || hud?.mode === 'look')"
+                   :apt="st.apt" :variant="variant" :plan="plans[variant]" :pose="pose"
+                   :locked="hud.mode === 'walk' && hud.locked && !touch" @visit="visitRoom" />
         </template>
 
         <template v-else>
