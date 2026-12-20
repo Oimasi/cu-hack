@@ -1,16 +1,37 @@
-#command{padding:10px var(--pad);background:white;border-bottom:1px solid var(--line);color:var(--accent)}
-#command>div,#command>span{max-width:760px;margin:auto}
-#command>div{display:flex;align-items:center;gap:6px;border:1px solid #aac5be;border-radius:12px;padding:4px}
-#command input{flex:1;border:none;font-size:16px;font-weight:400;cursor:text;color:var(--ink);padding:8px}
-#command select{border:none;background:#eef4f1;padding-inline:8px}
-#command button{width:40px;height:40px;padding:0;line-height:1;font-size:22px}
+/* Правки словами: заметная «пилюля», закреплённая внизу экрана; ответ — облачком над ней */
+#command{position:sticky;bottom:14px;z-index:15;display:flex;flex-direction:column-reverse;align-items:center;gap:8px;padding:10px var(--pad);background:none;border:0;pointer-events:none}
+#command>*{pointer-events:auto;width:100%;max-width:720px}
+#command>div:first-child{display:flex;align-items:center;gap:6px;background:white;border:1.5px solid var(--accent);border-radius:999px;padding:6px 6px 6px 12px;box-shadow:0 14px 36px #162c2430,0 2px 6px #162c2414;transition:box-shadow .2s,transform .2s}
+#command>div:first-child:focus-within{box-shadow:0 18px 44px #162c2440,0 0 0 4px #1f6f6326}
+#command .spark{display:grid;place-items:center;width:30px;height:30px;flex:none;color:var(--accent)}
+#command select{flex:none;border:none;border-radius:999px;background:#eef4f1;color:var(--accent);font-size:13px;font-weight:600;height:34px;padding:0 10px}
+#command input{flex:1;min-width:0;border:none;font-size:16px;font-weight:400;cursor:text;color:var(--ink);padding:8px 4px;background:none}
+#command input:focus{outline:none}
+#command input::placeholder{color:#7b8c85}
+#command>div:first-child button{width:42px;height:42px;padding:0;line-height:1;font-size:20px;border-radius:50%;flex:none}
+#command>div:first-child button.primary{font-size:20px}
 #command svg{vertical-align:middle}
-#command [aria-pressed=true]{background:#ffe9df;color:#a03923}
-#command>span:not(:empty){display:flex;flex-wrap:wrap;gap:6px 14px;font-size:14px;padding:7px 4px 0;overflow-wrap:anywhere}
-#command-hint span::before{content:'';display:inline-block;width:12px;height:12px;margin-right:5px;border:1px solid #0003;border-radius:50%;background:var(--swatch);vertical-align:-2px}
+#command [aria-pressed=true]{background:#ffe9df;color:#a03923;border-color:#f3c3b3}
+/* ответ ассистента */
+#command-hint:empty{display:none}
+#command-hint{display:flex;flex-wrap:wrap;gap:6px 12px;width:auto!important;max-width:min(720px,100%)!important;background:#16302a;color:white;font-size:14px;line-height:1.4;padding:9px 14px;border-radius:14px;box-shadow:0 8px 24px #162c2433;overflow-wrap:anywhere}
+#command-hint.warning{background:#a03923}
+#command-hint span::before{content:'';display:inline-block;width:12px;height:12px;margin-right:5px;border:1px solid #fff6;border-radius:50%;background:var(--swatch);vertical-align:-2px}
+/* примеры — только когда поле в фокусе и пустое */
+#command .ideas{display:none;flex-wrap:wrap;justify-content:center;gap:6px;order:-1}
+#command:focus-within:has(input:placeholder-shown) .ideas{display:flex}
+#command:has(#command-hint:not(:empty)) .ideas{display:none!important}
+#command .ideas button{width:auto;border-radius:999px;padding:6px 12px;font-size:13px;font-weight:500;background:white;color:var(--accent);border:1px solid #c8dad4;box-shadow:0 4px 12px #162c2414}
+#command .ideas button:hover{background:#edf5ef}
 @media(max-width:760px){
- #command>div{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px}
- #command input{min-width:0}
- #command select{grid-column:1/-1;width:100%;height:40px;font-size:16px}
- #command button{width:44px}
+ #command{bottom:10px;padding-inline:10px}
+ #command>div:first-child{border-radius:22px;flex-wrap:wrap;padding:6px}
+ #command .spark{display:none}
+ #command select{order:-1;flex:1 0 100%;height:36px;font-size:14px}
+ #command input{flex:1}
+ #command>div:first-child button{width:44px;height:44px}
 }
+/* смета и предложение — тихой строкой, без отдельной плашки */
+#estimate-actions{background:none!important;border:0!important;padding-block:2px 10px!important;gap:6px!important}
+#estimate-actions button{background:none;border:1px solid transparent;color:var(--accent);font-weight:600;font-size:13px;padding:6px 10px;border-radius:999px;box-shadow:none}
+#estimate-actions button:hover{background:#edf5ef;border-color:#c8dad4}

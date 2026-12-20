@@ -46,13 +46,21 @@ export function setupCommand({phone,variants,names,message,editing,changeVariant
  const form=document.createElement('form')
  form.id='command';form.hidden=true
  form.innerHTML=`<div>
+  <span class="spark" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.5l1.9 5.6 5.6 1.9-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.9zM19 15l.9 2.1 2.1.9-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></svg></span>
   <select aria-label="Вариант для правки">${variants.map((v,i)=>`<option value="${v}">${names[i]}</option>`).join('')}</select>
   <input aria-label="Что изменить?" placeholder="Что изменить?" aria-describedby="command-hint" maxlength="800" autocomplete="off" required>
   <button type="button" aria-label="Надиктовать правку" title="Надиктовать правку"><svg width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2m-7 7v4m-4 0h8"/></svg></button>
   <button class="primary" aria-label="Применить правку" title="Применить правку">↑</button>
- </div><span id="command-hint" role="status"></span>`
+ </div><span id="command-hint" role="status"></span>
+ <div class="ideas" aria-label="Примеры правок"><button type="button">Поставь стол у окна</button><button type="button">Добавь ещё кровать</button><button type="button">Переделай по-другому</button><button type="button">Покажи смету</button></div>`
  document.querySelector('#tools').after(form)
- const [select,input,mic,send]=form.elements,status=form.lastElementChild
+ const [select,input,mic,send]=form.elements,status=form.querySelector('#command-hint')
+ // примеры правок: по клику подставляем в поле
+ form.querySelector('.ideas').onclick=e=>{const b=e.target.closest('button');if(!b)return;input.value=b.textContent;input.dispatchEvent(new Event('input',{bubbles:true}));input.focus()}
+ // меняющиеся примеры в подсказке поля
+ const samples=['Попросите: «поставь стол у окна»','Попросите: «кровать подальше от двери»','Попросите: «добавь ещё шкаф»','Попросите: «переделай по-другому»']
+ let sample=0;input.placeholder=samples[0]
+ setInterval(()=>{if(document.activeElement!==input&&!input.value){sample=(sample+1)%samples.length;input.placeholder=samples[sample]}},3500)
  const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition
  mic.hidden=!Recognition
  const drafts=new WeakMap()
@@ -64,7 +72,7 @@ export function setupCommand({phone,variants,names,message,editing,changeVariant
   mic.disabled=!!draft.pending
   mic.setAttribute('aria-pressed',!!rec)
   status.classList.toggle('warning',!!draft.error)
-  status.textContent=rec?'Слушаю…':draft.pending?'Проверяем правку…':draft.error||draft.message||'«Сделай стены синими», «добавь ещё кровать», «переделай» или «покажи смету»'
+  status.textContent=rec?'Слушаю…':draft.pending?'Проверяем правку…':draft.error||draft.message||''
   if(!rec&&!draft.pending&&!draft.error)for(const {label,hex} of draft.swatches||[]){
    const chip=document.createElement('span')
    chip.style.setProperty('--swatch',hex);chip.textContent=`${label}: ${hex}`;status.append(chip)
