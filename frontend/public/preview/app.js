@@ -44,7 +44,16 @@ function progress(){
  view.refresh()
  const ready=jobs.filter(j=>j.original).length,errors=jobs.filter(j=>j.error).length
  const source=jobs[0]?.source
- $('#progress').textContent=[source,errors&&`Ошибок: ${errors}`].filter(Boolean).join(' · ')
+ const status=$('#progress')
+ if(sourceButton.textContent!==(source||'')){
+  sourceButton.textContent=source||''
+  status.replaceChildren(...(source?[sourceButton]:[]))
+ }
+ status.classList.toggle('calculating',busy)
+ if(errors){
+  errorCount.textContent=(source?' · ':'')+'Ошибок: '+errors
+  if(!errorCount.isConnected)status.append(errorCount)
+ }else errorCount.remove()
  $('#save').disabled=!jobs.length||ready!==jobs.length
  $('#edit').disabled=busy||!active?.work
  $('#replay').disabled=!active?.work||!!active.live
@@ -136,8 +145,40 @@ function begin(list){
     const b=document.createElement('button');b.innerHTML='<span></span><small></small>';b.onclick=()=>choose(j);return b
   }))
 }
+const sourceButton=document.createElement('button'),errorCount=document.createElement('span')
+sourceButton.title='Загрузить другой JSON'
+sourceButton.onclick=()=>$('#open').click()
 $('#open').onclick=()=>$('#file').click()
-$('#file').onchange=e=>{if(e.target.files.length)start(e.target.files[0]);e.target.value=''}
+function replacePlan(files){
+ if(!files.length)return
+ if(files.length!==1||!(/\.json$/i.test(files[0].name)||files[0].type==='application/json')){
+  $('#notice').textContent='Выберите один файл планировки в формате JSON.'
+  return
+ }
+ // start показывает ошибку в #notice и оставляет текущую квартиру открытой.
+ start(files[0]).catch(()=>{})
+}
+$('#file').onchange=e=>{replacePlan(e.target.files);e.target.value=''}
+const comparing=()=>active&&!document.querySelector('dialog[open]')
+document.addEventListener('dragover',e=>{
+ if(!comparing()||!e.dataTransfer.types.includes('Files'))return
+ e.preventDefault()
+ e.dataTransfer.dropEffect='copy'
+ document.body.classList.add('importing-plan')
+})
+document.addEventListener('dragleave',e=>{
+ if(!e.relatedTarget)document.body.classList.remove('importing-plan')
+})
+function receivePlan(e){
+ document.body.classList.remove('importing-plan')
+ const files=(e.dataTransfer||e.clipboardData)?.files
+ if(!comparing()||e.defaultPrevented||!files?.length)return
+ e.preventDefault()
+ if(drag||jobs.some(j=>j.dirty)&&!confirm('Правки будут потеряны. Продолжить?'))return
+ replacePlan(files)
+}
+document.addEventListener('drop',receivePlan)
+document.addEventListener('paste',receivePlan)
 setupExport({currentJob:()=>active,downloadJSON})
 function downloadJSON(){
  const link=document.createElement('a');link.download='results.json'
