@@ -34,11 +34,13 @@ function wall({line:l,door:d,load_bearing},mode=''){
  const c=mode==='add'?'var(--green)':mode==='del'?'var(--red)':ink
  return line(`M${l[0]} ${l[1]}L${d[0]} ${d[1]}M${d[2]} ${d[3]}L${l[2]} ${l[3]}`,c,load_bearing?17:mode?11:8,mode==='del'?'class="diff" stroke-dasharray="15 8"':mode?'class="new"':'')+(mode==='del'?'':door(d,1,ink))
 }
+export const metres=cm=>(cm/100).toFixed(2).replace('.',',')+' м'
+
 export function plan(a,r,after,mini=false,bad=[],chosen=-1){
  const W=Math.max(...a.outline.map(p=>p[0])),H=Math.max(...a.outline.map(p=>p[1])),[ex,ey,X]=a.entry
  const {items=[]}=(after?r.remodel:r.base)||{},{remove=[],add=[]}=r.remodel||{}
  const size=Math.max(W,H)/35, pad=mini?24:Math.ceil(56+size*1.35)
- const dim=n=>line(`M0 10V54M${n} 10V54M-8 42H${n+8}M-6 36l12 12M${n-6} 36l12 12`,'#63736e',1.4)+`<text x="${n/2}" y="-50" transform="scale(1 -1)" font-family="Consolas,monospace" font-size="${size}" text-anchor="middle" fill="#40524c">${n}</text>`
+ const dim=n=>line(`M0 10V54M${n} 10V54M-8 42H${n+8}M-6 36l12 12M${n-6} 36l12 12`,'#63736e',1.4)+`<text x="${n/2}" y="-50" transform="scale(1 -1)" font-family="Consolas,monospace" font-size="${size}" text-anchor="middle" fill="#40524c">${metres(n)}</text>`
  const defs=`<defs><pattern id="oak${after}" width="220" height="40" patternUnits="userSpaceOnUse"><rect width="220" height="40" fill="#f2e7d6"/><path d="M0 20H220V40H0V20M90 0V20" fill="#ebdecc" stroke="#dacbb5" stroke-width=".8"/>${repeat(16,i=>line(`M0 ${i*2.5}q40 ${i%5-2} 100 0t120 0`,'#b8996f33',.55))}</pattern></defs>`
  const light=`<defs><linearGradient id="light${after}" x2="25%" y2="100%"><stop stop-color="#71411a" stop-opacity=".19"/><stop offset=".35" stop-color="#fff" stop-opacity=".02"/><stop offset="1" stop-color="#fff" stop-opacity=".24"/></linearGradient></defs>`
  const svg=`<svg viewBox="${-pad} ${-pad} ${W+2*pad} ${H+2*pad}">${mini?'':defs+light}<g transform="translate(0 ${H}) scale(1 -1)">

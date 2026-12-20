@@ -1,4 +1,4 @@
-import {plan} from './plans.js'
+import {plan,metres} from './plans.js'
 
 const icons={
  upload:'M4 15v5h16v-5M12 15V3m-6 6 6-6 6 6',
@@ -52,7 +52,7 @@ export function mountStart({onFile,onDemo,onCreate}){
        <input type="file" id="image" accept="image/jpeg,image/png,image/webp" hidden></div>
      </div>
      <div class="custom" hidden>
-      <div class="dimensions">${['Ширина, см','Длина, см'].map((name,i)=>`<label>${name}<input required type="number" min="200" max="1000" step="10" value="${i?450:600}"></label>`).join('')}</div>
+      <div class="dimensions">${['Ширина, м','Длина, м'].map((name,i)=>`<label>${name}<input required inputmode="decimal" pattern="([2-9]([,.][0-9]0?)?|10([,.]00?)?)" title="От 2 до 10 м с шагом 0,1 м" value="${i?'4,50':'6,00'}"></label>`).join('')}</div>
       <small id="explain"></small>
       <div class="list">${catalog.map(([name,w,h,n])=>`<div><span>${name}<small>${w} × ${h} см</small></span><button type="button" aria-label="Убрать: ${name}">−</button><output>${n}</output><button type="button" aria-label="Добавить: ${name}">+</button></div>`).join('')}</div>
      </div>
@@ -76,7 +76,7 @@ export function mountStart({onFile,onDemo,onCreate}){
   return count?[{name,size:[w,h],count}]:[]
  })}
  function room(){
-  const [w,h]=dims.map(el=>el.valueAsNumber), x=10*Math.floor((w-90)/20), y=10*Math.floor((w-140)/20)
+  const [w,h]=dims.map(el=>Math.round(Number(el.value.replace(',','.'))*100)), x=10*Math.floor((w-90)/20), y=10*Math.floor((w-140)/20)
   const items=choices().flatMap(({name,size,count})=>Array.from({length:count},()=>({name,size,required:true})))
   return {id:'R01',name:'Моя комната',outline:[[0,0],[w,0],[w,h],[0,h]],entry:[x,0,x+90,0],windows:[[y,h,y+140,h]],walls:[],wishes:[],furniture:items.map((item,i)=>({...item,id:`F${i+1}`}))}
  }
@@ -84,14 +84,14 @@ export function mountStart({onFile,onDemo,onCreate}){
   const own=mode==='room'
   $('.switch').hidden=own||!sample
   if(own&&dims.some(el=>!el.validity.valid)){
-   $('#sheet').textContent='Моя комната';$('#area').textContent='';drawing.textContent='Укажите размеры от 200 до 1000 см с шагом 10 см.';return
+   $('#sheet').textContent='Моя комната';$('#area').textContent='';drawing.textContent='Укажите размеры от 2 до 10 м с шагом 0,1 м.';return
   }
   const a=own?room():sample
   if(!a)return
   const [w,h]=[0,1].map(i=>Math.max(...a.outline.map(p=>p[i])))
-  $('#sheet').textContent=(own?'Моя комната':'Пример  /  '+a.id)+'  ·  см'
+  $('#sheet').textContent=own?'Моя комната':'Пример  /  '+a.id
   $('#area').textContent=(w*h/10000).toLocaleString('ru')+' м²'
-  drawing.setAttribute('aria-label',`${a.name}, ${w} на ${h} см`)
+  drawing.setAttribute('aria-label',`${a.name}, ${metres(w)} на ${metres(h)}`)
   drawing.innerHTML=plan(a,own?{}:result,!own&&after)
   const svg=$('.drawing svg')
   svg.setAttribute('inert','')

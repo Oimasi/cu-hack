@@ -7,8 +7,8 @@
 <section><h1>Планировки</h1><small id="area"></small><aside><label><input checked type="checkbox" value="dim">Размеры</label><label><input checked type="checkbox" value="furn">Мебель</label><label><input checked type="checkbox" value="diff">Изменения</label></aside>
 <div class="zoom"><button id="minus" aria-label="Уменьшить">−</button><button id="fit" title="Вписать оба плана">100%</button><button id="plus" aria-label="Увеличить">+</button></div><button id="edit" disabled>Настроить квартиру</button></section>
 <div id="error" role="alert"></div><main></main>
-<div id="tools"><button id="replay">▷ Повторить сборку</button><span id="hint" role="status"></span><button hidden id="rotate">↻ Повернуть на 90°</button><button id="reset" disabled>Сбросить правки</button></div>
-<footer><span><i></i>Несущая стена</span><span><i style="border-width:2px"></i>Перегородка</span><span><i style="border-color:var(--green)"></i>Монтаж</span><span><i style="border:0;border-top:3px dashed var(--red)"></i>Демонтаж</span><span>Размеры в см</span></footer>
-<div id="reports"></div><p class="note">В results.json попадёт только исходный расчёт всех квартир. Учебная модель не заменяет проект перепланировки.</p>
+<div id="tools"><button id="replay">▷ Повторить сборку</button><span id="hint" role="status"></span><button hidden id="rotate">↻ Повернуть на 90°</button><button id="reset" hidden disabled>Сбросить правки</button></div>
+<footer><span><i></i>Несущая стена</span><span><i style="border-width:2px"></i>Перегородка</span><span><i style="border-color:var(--green)"></i>Монтаж</span><span><i style="border:0;border-top:3px dashed var(--red)"></i>Демонтаж</span></footer>
+<div id="reports"></div>
 <dialog aria-labelledby="title"><form><div class="row"><h2 id="title">Настройки квартиры</h2><button type="button" id="close" aria-label="Закрыть">×</button></div><div id="fields"></div><div role="alert" id="formError"></div><button class="primary">Пересчитать квартиру</button></form></dialog>
 <script type="module" src="/preview/app.js"></script></html>

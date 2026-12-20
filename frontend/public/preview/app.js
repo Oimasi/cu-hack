@@ -19,10 +19,17 @@ function progress(){
  $('#save').disabled=!jobs.length||ready!==jobs.length
  $('#edit').disabled=busy||!active?.work
  $('#replay').disabled=!active?.work||!!active.live
- $('#reset').disabled=!active?.dirty||!!active.live
+ $('#reset').hidden=!active?.dirty
+ $('#reset').disabled=!!active?.live
  jobs.forEach((j,i)=>{
-  const b=$('nav').children[i];b.querySelector('small').textContent=label(j);b.classList.toggle('failed',!!j.error);b.classList.toggle('pending',!!j.phase);b.setAttribute('aria-current',j===active)
-  b.classList.toggle('waiting',!j.work&&!j.phase&&!j.error);b.classList.toggle('partial',label(j)==='Есть отказ')
+  const b=$('nav').children[i],state=label(j),a=j.live?.a||j.work?.a||j.input
+  b.title=[a.id,a.name].filter(Boolean).join(' · ')||'Новая квартира'
+  if(state!=='Готово')b.title+=' · '+state
+  b.setAttribute('aria-label',b.title)
+  b.querySelector('span').textContent=a.id||'…'
+  b.querySelector('small').textContent=j.error||(!j.phase&&j.work)?'':state
+  b.classList.toggle('failed',!!j.error);b.classList.toggle('pending',!!j.phase);b.setAttribute('aria-current',j===active)
+  b.classList.toggle('waiting',!j.work&&!j.phase&&!j.error);b.classList.toggle('partial',state==='Есть отказ')
   if(j.work&&!b.querySelector('svg'))b.insertAdjacentHTML('afterbegin',plan(j.work.a,{},false,true))
  })
  $('#error').innerHTML=active.error?`${esc(active.error)} <button id="retry" ${busy?'disabled':''}>Повторить</button>`:''
@@ -46,10 +53,6 @@ async function run(list,edited){
     if(signal.aborted)return
     if(m.type==='apartment'){
      j.live.a=m.apartment
-     if(endpoint!=='solve'){
-      const b=$('nav').children[jobs.indexOf(j)]
-      b.title=b.querySelector('span').textContent=m.apartment.name
-     }
     }
     if(m.type==='search')j.phase=m.variant==='base'?'Расстановка':'Перепланировка'
     if(['preview','variant'].includes(m.type)&&variants.includes(m.variant)){
@@ -78,7 +81,7 @@ async function start(file,endpoint,body){
   controller?.abort();controller=new AbortController();$('#notice').textContent=''
    jobs=a.map(input=>({input,endpoint,source:endpoint?'Мой проект':file?.name||''}))
   $('nav').replaceChildren(...jobs.map(j=>{
-    const b=document.createElement('button');b.title=j.input.id?`${j.input.id} · ${j.input.name??'Без названия'}`:'Новая квартира';b.innerHTML=`<span>${esc(b.title)}</span><small></small>`;b.onclick=()=>choose(j);return b
+    const b=document.createElement('button');b.innerHTML='<span></span><small></small>';b.onclick=()=>choose(j);return b
   }))
   choose(jobs[file?0:Math.min(1,jobs.length-1)]);await run(jobs)
   }catch(e){const msg=e instanceof SyntaxError?'Не удалось прочитать JSON. Проверьте файл.':message(e);$('#notice').textContent=msg;throw Error(msg)}
@@ -100,10 +103,29 @@ function report(data,v){
  if(data.fail?.[v])return `<p class="warning">${esc(data.fail[v])} <button data-check="${v}">Проверить ещё раз</button></p>`
  if(!r)return data===active.live?'Ищем расстановку…':'Проверяем план…'
  const issues=r.violations.map(t=>`<p class="warning">${esc(t.items.map(id=>describe(a,id)).join(', '))} ${esc(t.message)}</p>`).join('')
- return issues+(r.wishes.length?`<h3>Пожелания · ${r.wishes.filter(x=>x.met).length} из ${r.wishes.length}</h3>`:'')+r.wishes.map(t=>{
-  const w=a.wishes.find(x=>x.id===t.id)
-  return `<div class="wish ${t.met?'':'miss'}"><b>${t.met?'✓':'×'}</b><div>${esc(w?`${types[w.type]}: ${w.items.map(id=>describe(a,id)).join(', ')}`:t.id)}${t.met&&w?'':`<small>${esc(t.message)}</small>`}</div></div>`
- }).join('')
+ return issues
+}
+function comparison(data){
+ const columns=variants.map((v,i)=>{
+  const plan=data.result[v],report=data.reports[v]
+  const wishes=plan&&!plan.reason?report?.wishes:null
+  const score=wishes?.length?`<small>${wishes.filter(t=>t.met).length} из ${wishes.length}</small>`:''
+  return {title:names[i].replace('планиров','&shy;плани&shy;ров'),score,byId:new Map(wishes?.map(t=>[t.id,t]))}
+ })
+ const ids=new Set(columns.flatMap(c=>[...c.byId.keys()]))
+ if(!ids.size)return ''
+ const rows=[...ids].map(id=>{
+  const w=data.a.wishes.find(x=>x.id===id)
+  const title=w?`${types[w.type]}: ${w.items.map(item=>describe(data.a,item)).join(', ')}`:id
+  const cells=columns.map(c=>{
+   const t=c.byId.get(id)
+   if(!t)return '<td aria-label="Нет оценки">—</td>'
+   const detail=t.met&&w?'':`<small>${esc(t.message)}</small>`
+   return `<td class="${t.met?'met':'miss'}"><b role="img" aria-label="${t.met?'Выполнено':'Не выполнено'}">${t.met?'✓':'×'}</b>${detail}</td>`
+  })
+  return `<tr><th scope="row">${esc(title)}</th>${cells.join('')}</tr>`
+ })
+ return `<table><thead><tr><th scope="col">Пожелания</th>${columns.map(c=>`<th scope="col">${c.title}${c.score}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>`
 }
 function assemble(fig,items,old,from,elapsed,reverse){
  if(matchMedia('(prefers-reduced-motion: reduce)').matches)return
@@ -138,7 +160,7 @@ function render(enter=false){
  }
  variants.forEach((v,i)=>{
   const el=$(`article[data-v=${v}]`),fig=el.querySelector('figure'),p=data.result[v],r=data.reports[v],bad=r?.violations.flatMap(t=>t.items)||[]
-  const status=el.querySelector('h2 span');status.textContent=p?.reason?'Нет решения':!r?data.fail?.[v]?'Нет проверки':active.phase||'Проверка…':!r.valid?`Нарушений: ${r.violations.length}`:`✓ Мебель ${p.items.length}/${a.furniture.length}`
+  const status=el.querySelector('h2 span');status.textContent=p?.reason?'Нет решения':!r?data.fail?.[v]?'Нет проверки':active.phase||'Проверка…':!r.valid?`Нарушений: ${r.violations.length}`:p.items.length<a.furniture.length?`Мебель ${p.items.length}/${a.furniture.length}`:''
   status.classList.toggle('warning',!!p?.reason||r?.valid===false||!!data.fail?.[v])
   const summary=el.querySelector('.summary');summary.textContent=p?.reason||r?.violations[0]?.message||(!p?'':i?`Демонтаж: ${p.remove?.length||0} · Монтаж: ${p.add?.length||0}`:'');summary.classList.toggle('warning',!!p?.reason||r?.valid===false)
   const positions=f=>new Map([...f.querySelectorAll('.item')].map(node=>[node.dataset.id,node.getAttribute('transform')]))
@@ -152,7 +174,11 @@ function render(enter=false){
    fig.querySelector('.furn').style.pointerEvents=active.live?'none':''
   }
  })
- $('#reports').innerHTML=variants.map((v,i)=>`<div><h2>${names[i]}</h2>${report(data,v)}</div>`).join('');tools()
+ $('#reports').innerHTML=variants.map((v,i)=>{
+  const details=report(data,v)
+  return details?`<div><h2>${names[i]}</h2>${details}</div>`:''
+ }).join('')+comparison(data)
+ tools()
  if(focusKey&&!enter)$(`article[data-v=${focusKey[0]}] [data-i="${focusKey[1]}"]`)?.focus({preventScroll:true})
 }
 $('#replay').onclick=()=>{$('main').classList.remove('back');render(true)}
