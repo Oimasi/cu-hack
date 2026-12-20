@@ -6,7 +6,8 @@
 #command button{width:40px;height:40px;padding:0;line-height:1;font-size:22px}
 #command svg{vertical-align:middle}
 #command [aria-pressed=true]{background:#ffe9df;color:#a03923}
-#command span:not(:empty){display:block;font-size:14px;padding:7px 4px 0}
+#command>span:not(:empty){display:flex;flex-wrap:wrap;gap:6px 14px;font-size:14px;padding:7px 4px 0;overflow-wrap:anywhere}
+#command-hint span::before{content:'';display:inline-block;width:12px;height:12px;margin-right:5px;border:1px solid #0003;border-radius:50%;background:var(--swatch);vertical-align:-2px}
 @media(max-width:760px){
  #command>div{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px}
  #command input{min-width:0}

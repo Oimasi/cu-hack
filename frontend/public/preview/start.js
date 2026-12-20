@@ -95,7 +95,7 @@ export function mountStart({onFile,onDemo,onCreate}){
       </div>
       <div class="list"></div><small id="empty" hidden></small>
      </div>
-     <small id="privacy" hidden>Для распознавания отправим описание и прикреплённые фото в DSLab. Не указывайте личные данные.</small>
+     <small id="privacy" hidden>Для распознавания отправим описание и фото сервису ИИ. Не указывайте личные данные.</small>
      <div id="issue" role="alert"></div><button class="primary" id="submit">Рассчитать варианты ${icon('arrow')}</button>
     </form>
     <div class="actions"><button id="upload">${icon('upload')}Загрузить JSON</button><button id="demo">Открыть 6 примеров ${icon('arrow')}</button></div>

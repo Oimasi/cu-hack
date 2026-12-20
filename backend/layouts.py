@@ -149,7 +149,7 @@ def _splits(boundary, walls, openings):
                 yield line
 
 
-def _doors(line, boundary, walls, entry, old_door, hall=False):
+def _doors(line, boundary, walls, entry, old_door, hall=False, bed_span=0):
     axis = int(line[0] == line[2])
     other = 1 - axis
     start, end, fixed = line[axis], line[axis + 2], line[other]
@@ -166,6 +166,9 @@ def _doors(line, boundary, walls, entry, old_door, hall=False):
         if hall:
             # Offset the door toward a side wall, leaving a door-width return.
             preferred = start + 1.5 * width
+        if old_door and max(old_door[axis] - start, end - old_door[axis+2]) < bed_span <= hi - start:
+            # Free a continuous wall for the bed and its approach on the longer side.
+            preferred = start if old_door[axis] - start <= end - old_door[axis+2] else end
         accepted = []
         starts = sorted(range(lo, hi + 1, 10), key=lambda at: abs(at + width / 2 - preferred))
         for at in starts:
@@ -198,6 +201,10 @@ def proposals(apartment: dict) -> Iterator[dict]:
     entry, windows = apartment["entry"], tuple(apartment["windows"])
     walls = tuple(apartment["walls"])
     removable = tuple(w for w in walls if not w["load_bearing"])
+    private = {key for wish in apartment['wishes'] if wish['type'] == 'exclusive_room'
+               for key in wish['items']}
+    bed_span = max((f['size'][0] + 60 for f in apartment['furniture'] if f['id'] in private
+                    and f['size'][0] >= 140 and _role(f) == 'bed'), default=0)
     candidates = []
     # In a studio, try a coat closet and an aisle before the windowed living space.
     hall_depth = 0
@@ -216,7 +223,7 @@ def proposals(apartment: dict) -> Iterator[dict]:
                 and abs(line[normal]-entry[normal]) == hall_depth)
         if hall:
             score += 10
-        doors = tuple(_doors(line, boundary, lines, entry, old_door, hall)) if line else (None,)
+        doors = tuple(_doors(line, boundary, lines, entry, old_door, hall, bed_span)) if line else (None,)
         if doors:
             cost = len(removed) + bool(line) - bool(old_door)
             if line:

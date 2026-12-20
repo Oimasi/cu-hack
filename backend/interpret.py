@@ -15,6 +15,7 @@ from pydantic import Field, model_validator
 
 from models import Apartment, Generated, Model
 from photo import PHOTO_PROMPT
+from photo_access import seat_access
 from photo_scene import SCENE_PROMPT, perspective
 from rooms import design
 
@@ -165,9 +166,20 @@ def extract_with_warnings(source: Description) -> Extraction:
         placements = obj.pop('placements', []) if source.image else []
         view = obj.pop('view', None) if source.image else None
         count = obj.pop('design_rooms', None)
+        if view == 'perspective':
+            from photo_scene import omit_decor, repair_openings, snap_scene
+            known = obj.pop('known_openings', [])
+            rounded = snap_scene(obj, placements)
         apartment = Apartment(id=uuid4().hex, **obj)
         if view == 'perspective':
+            omitted = omit_decor(apartment, source)
+            access_notes = seat_access(apartment, source)
             placements, notes = perspective(apartment, placements)
+            notes.extend(access_notes)
+            notes.extend(omitted)
+            notes.extend(repair_openings(apartment, source, known))
+            if rounded:
+                notes.append('Размеры и координаты округлены до 10 см.')
             warnings = warnings[:32 - len(notes)] + notes
         if not source.image and not apartment.walls and type(count) is int and 2 <= count <= 4:
             apartment = design(apartment, count)
@@ -176,7 +188,7 @@ def extract_with_warnings(source: Description) -> Extraction:
             warnings.append(f'Предложено помещений: {count}. Проверьте расположение перегородок.'
                             if apartment.walls else 'Не удалось разделить помещение с сохранением проходов.')
         return Extraction(apartment=apartment, warnings=warnings, placements=placements)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, KeyError):
         raise failure(502, 'invalid_plan', 'Не удалось получить план. Уточните размеры, вход и окна.') from None
 
 
@@ -195,7 +207,11 @@ def clarify(source: Description) -> Clarification:
 
 
 def _request(source: Description, prompt: str, *, timeout: int, tokens: int) -> dict:
-    key = os.getenv('DSLAB_API_KEY')
+    provider = os.getenv('METRAZH_PROVIDER', 'dslab')
+    if provider not in ('dslab', 'openai'):
+        raise failure(503, 'unconfigured', 'Неизвестный сервис распознавания.')
+    openai = provider == 'openai'
+    key = os.getenv('OPENAI_API_KEY' if openai else 'DSLAB_API_KEY', '').strip()
     if not key:
         raise failure(503, 'unconfigured', 'Распознавание не настроено на сервере.')
     with _lock:
@@ -211,16 +227,34 @@ def _request(source: Description, prompt: str, *, timeout: int, tokens: int) -> 
     if source.answers:
         answers = [a.model_dump() for a in source.answers]
         parts.append({'type': 'text', 'text': json.dumps({'answers': answers}, ensure_ascii=False)})
-    payload = {'model': os.getenv('DSLAB_MODEL') or ('gpt-6-luna' if source.image else 'gpt-6.2-sol'),
-               'messages': [{'role': 'system', 'content': prompt}, {'role': 'user', 'content': parts}],
-               'max_tokens': tokens, 'reasoning_effort': 'low'}
-    request = Request('https://api.dslab.tech/v1/chat/completions', data=json.dumps(payload).encode(),
+    if openai:
+        url = 'https://api.openai.com/v1/responses'
+        content = [{'type': 'input_text', 'text': part['text']} if part['type'] == 'text' else
+                   {'type': 'input_image', 'image_url': part['image_url']['url']} for part in parts]
+        payload = {'model': 'gpt-6.3-astra', 'instructions': prompt, 'store': False,
+                   'input': [{'role': 'user', 'content': content}], 'max_output_tokens': tokens,
+                   'reasoning': {'effort': 'low'}, 'text': {'format': {'type': 'json_object'}}}
+    else:
+        url = 'https://api.dslab.tech/v1/chat/completions'
+        payload = {'model': os.getenv('DSLAB_MODEL') or ('gpt-6-luna' if source.image else 'gpt-6.2-sol'),
+                   'messages': [{'role': 'system', 'content': prompt}, {'role': 'user', 'content': parts}],
+                   'max_tokens': tokens, 'reasoning_effort': 'low'}
+    request = Request(url, data=json.dumps(payload).encode(),
                       headers={'Content-Type': 'application/json'})
     request.add_unredirected_header('Authorization', f'Bearer {key}')
     try:
         with urlopen(request, timeout=timeout) as response:
             answer = json.loads(response.read(256 * 1024))
-        obj = json.loads(answer['choices'][0]['message']['content'])
+        if openai:
+            if answer['status'] != 'completed' or answer.get('error') or not isinstance(answer['output'], list):
+                raise ValueError
+            message, = [item for item in answer['output'] if item['type'] == 'message']
+            part, = message['content']
+            if message.get('status', 'completed') != 'completed' or part['type'] != 'output_text':
+                raise ValueError
+            obj = json.loads(part['text'])
+        else:
+            obj = json.loads(answer['choices'][0]['message']['content'])
         if not isinstance(obj, dict):
             raise ValueError
         if obj.get('error') == 'too_large':

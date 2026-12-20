@@ -17,9 +17,9 @@ function valid(plan,report,apartment,variant){
   apartment.furniture.every(f=>!f.required||!ids.has(f.id))
 }
 
-function expanded(a,next,plan){
+function catalog(a,next,plan,resized){
  const list=next.furniture,old=new Map(a.furniture.map(f=>[f.id,f]))
- if(next.id!==a.id||!Array.isArray(list)||list.length>14||list.length<=old.size||
+ if(next.id!==a.id||!Array.isArray(list)||list.length>14||list.length<old.size||
     new Set(list.map(f=>f?.id)).size!==list.length||!Array.isArray(plan?.items))return null
  const text=s=>typeof s==='string'&&s.trim()&&s.length<=500
  const added=[]
@@ -28,17 +28,21 @@ function expanded(a,next,plan){
      !f.size.every(n=>Number.isInteger(n)&&n>0&&n<=10000&&n%10===0))return null
   const prev=old.get(f.id)
   if(prev){
-   if(prev.name!==f.name||prev.required!==f.required||String(prev.size)!==String(f.size))return null
+   if(prev.name!==f.name||prev.required!==f.required)return null
+   if(String(prev.size)!==String(f.size)){
+    if(!plan.items.some(i=>i?.id===f.id))return null
+    resized.set(f.id,f.size)
+   }
    old.delete(f.id)
   }else{
    if(f.required!==false||!plan.items.some(i=>i?.id===f.id))return null
    added.push({id:f.id,name:f.name,size:f.size,required:false})
   }
  }
- return old.size?null:{...a,furniture:[...a.furniture,...added]}
+ return old.size?null:{...a,furniture:[...a.furniture.map(f=>resized.has(f.id)?{...f,size:resized.get(f.id)}:f),...added]}
 }
 
-export function setupCommand({phone,variants,names,message,editing,changeVariant,applied,applyColor}){
+export function setupCommand({phone,variants,names,message,editing,changeVariant,applied,describe}){
  const form=document.createElement('form')
  form.id='command';form.hidden=true
  form.innerHTML=`<div>
@@ -61,6 +65,10 @@ export function setupCommand({phone,variants,names,message,editing,changeVariant
   mic.setAttribute('aria-pressed',!!rec)
   status.classList.toggle('warning',!!draft.error)
   status.textContent=rec?'Слушаю…':draft.pending?'Проверяем правку…':draft.error||draft.message||'«Сделай стены синими», «добавь ещё кровать», «переделай» или «покажи смету»'
+  if(!rec&&!draft.pending&&!draft.error)for(const {label,hex} of draft.swatches||[]){
+   const chip=document.createElement('span')
+   chip.style.setProperty('--swatch',hex);chip.textContent=`${label}: ${hex}`;status.append(chip)
+  }
  }
  function update(j){
   job=j
@@ -108,42 +116,66 @@ export function setupCommand({phone,variants,names,message,editing,changeVariant
   const body=payload()
   const finishes=()=>JSON.stringify([work.wallColor,work.appearances])
   const initial=finishes()
-  d.pending=true;d.error=d.message='';paint()
+  d.pending=true;d.error=d.message='';d.swatches=[];paint()
   try{
    const response=await fetch('/api/edit',{method:'POST',headers:{'Content-Type':'application/json'},body,signal:AbortSignal.timeout(60000)})
    const data=await response.json().catch(()=>null)
    if(!response.ok)throw Error(data?.detail?.message||`Не удалось применить правку (HTTP ${response.status})`)
    if(!data||typeof data.message!=='string'||!data.message.trim())throw Error('Нет объяснения от сервера. Повторите запрос.')
-   const {plan,report,color,estimate=false,commands,apartment}=data
+   const {plan=null,report=null,color,colors=[],estimate=false,commands=[],apartment}=data
    if(job!==j||j.work!==work||j.live||check!==work.checks?.[variant]||payload()!==body||editing()||initial!==finishes())throw Error('Правка не применена. Проверьте текущий план и повторите запрос.')
    const invalid=Error('Некорректный ответ сервера. Правка не применена.')
    if(!Array.isArray(commands)||!commands.every(c=>typeof c==='string')||typeof estimate!=='boolean')throw invalid
-   if(plan===null&&report===null){
-    if(apartment!=null||((color!=null||estimate)&&commands.length))throw invalid
-    if(color!=null){
-     const {id,hex}=color
-     if(estimate||typeof hex!=='string'||!/^#[\da-f]{6}$/i.test(hex)||
-        (id!==null&&!work.result[variant].items.some(i=>i.id===id)))throw invalid
-     applyColor(id,hex)
-    }else if(estimate)openEstimate()
-    if((color||estimate)&&d.text===text)d.text=''
+   if(!Array.isArray(colors)||colors.length>15||(plan===null)!==(report===null))throw invalid
+   const paints=color==null?colors:[color,...colors]
+   if(plan===null&&!paints.length){
+    if(apartment!=null||estimate&&commands.length)throw invalid
+    if(estimate){openEstimate();if(d.text===text)d.text=''}
     d.message=data.message;return
    }
-   const a=apartment==null?work.a:expanded(work.a,apartment,plan)
-   if(!a||color!=null||estimate||!valid(plan,report,a,variant))throw invalid
-   // История ручных перемещений на телефоне хранит индексы, а не id.
-   const before=work.result[variant].items,byId=new Map(plan.items.map(i=>[i.id,i]))
-   if(before.length===byId.size&&before.every(i=>byId.has(i.id)))plan.items=before.map(i=>byId.get(i.id))
-   else{
-    j.work={...work,a}
-    drafts.set(j.work,drafts.get(work))
+   const resized=new Map(),a=apartment==null?work.a:catalog(work.a,apartment,plan,resized)
+   if(!a||estimate||(!plan&&commands.length)||(plan!==null&&!valid(plan,report,a,variant)))throw invalid
+   const previous=work.result[variant],before=previous.items,after=plan?.items??before
+   const byId=new Map(after.map(i=>[i.id,i])),old=new Map(before.map(i=>[i.id,i]))
+   const palette=new Map(),changes=[]
+   for(const paint of paints){
+    const {id,hex}=paint||{}
+    if(typeof hex!=='string'||!/^#[\da-f]{6}$/i.test(hex)||id!==null&&!byId.has(id))throw invalid
+    palette.set(id,hex.toUpperCase())
    }
-   work.checks?.[variant]?.abort()
-   if(work.fail)work.fail[variant]=''
-   work.result[variant]=plan;work.reports[variant]=report;j.dirty=true
+   for(const [id,hex] of palette){
+    const current=id===null?work.wallColor??'#f1ece2':work.appearances?.[id]?.hex
+    if(current?.toUpperCase()!==hex)d.swatches.push({id,hex,label:id===null?'Стены':describe(a,id)})
+   }
+   const point=i=>`(${i.x}, ${i.y})`
+   for(const i of after){
+    const f=a.furniture.find(f=>f.id===i.id),prev=old.get(i.id),name=describe(a,i.id)
+    if(!prev)changes.push(`Добавлено: ${name}, ${f.size.join(' × ')} см в ${point(i)}`)
+    else{
+     if(i.x!==prev.x||i.y!==prev.y)changes.push(`${name}: ${point(prev)} → ${point(i)} см`)
+     if(i.angle!==prev.angle)changes.push(`${name}: ${prev.angle}° → ${i.angle}°`)
+     if(resized.has(i.id))changes.push(`${name}: ${f.size.join(' × ')} см`)
+    }
+   }
+   for(const i of before)if(!byId.has(i.id))changes.push(`Убрано: ${describe(a,i.id)}`)
+   if(plan&&variant==='remodel'&&['add','remove'].some(k=>JSON.stringify(plan[k])!==JSON.stringify(previous[k])))changes.push('Изменены перегородки')
+   if(!changes.length&&!d.swatches.length){d.message='Без изменений. Расстановка и цвета остались прежними.';return}
+   // История ручных перемещений на телефоне хранит индексы, а не id.
+   if(changes.length){
+    if(before.every(i=>byId.has(i.id)))plan.items=[...before.map(i=>byId.get(i.id)),...after.filter(i=>!old.has(i.id))]
+    else{
+     j.work={...work}
+     drafts.set(j.work,drafts.get(work))
+    }
+    j.work.a=a
+    work.checks?.[variant]?.abort()
+    if(work.fail)work.fail[variant]=''
+    work.result[variant]=plan;work.reports[variant]=report
+   }
+   j.dirty=true
    if(d.text===text)d.text=''
-   d.message=data.message
-   applied(j,variant)
+   d.message=changes.join(' · ')||'Изменены цвета:'
+   applied(j,variant,d.swatches,resized)
   }catch(err){d.error=message(err)}
   finally{d.pending=false;if(d===draft)paint()}
  }

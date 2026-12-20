@@ -7,6 +7,14 @@
 #estimate .est-head{position:sticky;top:0;background:white;z-index:1;padding:12px 0}
 #estimate h2{margin:0;font:26px Georgia,serif}
 #estimate h3{margin:18px 0 6px;font-size:17px}
+#estimate .est-summary{background:#e5f3ed;color:var(--accent);border-radius:12px;padding:12px;display:grid;gap:8px;font-size:14px}
+#estimate .est-summary>div{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+#estimate .est-summary b{font-size:18px;margin-left:auto}
+#estimate [data-left]{font-weight:600}
+#estimate [data-mark]{width:100%;white-space:normal}
+#estimate [data-balance]:empty{display:none}
+#estimate input{min-width:0}
+#estimate [data-list]>div{flex-wrap:wrap;overflow-wrap:anywhere}
 #estimate button{min-height:44px}
 #estimate .est-head button{font-size:23px;width:44px;padding:0}
 #estimate .est-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}

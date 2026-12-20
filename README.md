@@ -19,7 +19,7 @@ uv run --locked uvicorn main:app --reload
 
 Открой [документацию API](http://127.0.0.1:8000/api/docs) или проверь [состояние](http://127.0.0.1:8000/api/health). Для примера отправь объект `apartments[0]` из [demo.json](docs/Metrazh_Start_Data/demo.json) без обёртки в `POST /api/solve`: ответ содержит `result` и `reports` для сравнения `base` и `remodel`.
 
-API работает без ИИ. Только для `POST /api/interpret` задай `DSLAB_API_KEY` в окружении процесса API; `DSLAB_MODEL` необязательна. `.env` автоматически не загружается.
+Расчёт JSON, проверка и экспорт работают без ИИ. Для описаний, фото, уточнений и команд задай в окружении сервера `METRAZH_PROVIDER=openai` и `OPENAI_API_KEY` проекта (Responses API, `gpt-6.3-astra`, `low`). По умолчанию используется `dslab` с `DSLAB_API_KEY` и необязательной `DSLAB_MODEL`. Автоматического перехода между провайдерами нет. `.env` автоматически не загружается.
 
 ## Экспорт для жюри
 

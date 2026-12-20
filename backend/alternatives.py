@@ -4,15 +4,54 @@ from time import monotonic
 
 from facing import orient
 from geometry import validate
-from solver import STEP, _Floor, _role
+from solver import SIDE, STEP, _Floor, _role, _shift_intersection
 
 
-def redesign(apt, variant, plan, before):
+def largest_rectangle(floor, occupied):
+    # Intersect successive rows of possible origins. Each side must fit a walker.
+    best = 0
+    for room in floor.rooms:
+        rows = _shift_intersection(room & ~occupied, SIDE, 1)
+        starts = _shift_intersection(rows, SIDE, floor.pitch)
+        height = SIDE
+        while starts:
+            width = max(SIDE, best // height + 1)
+            wide = _shift_intersection(starts, width - SIDE + 1, 1)
+            while wide:
+                best = width * height
+                wide &= starts >> (width - SIDE + 1)
+                width += 1
+            starts &= rows >> (height * floor.pitch)
+            height += 1
+    return best
+
+
+def room_centers(floor):
+    # Middle half of each room's bounding box, clipped to its actual outline.
+    centers = 0
+    for room in floor.rooms:
+        columns = 0
+        row = (1 << floor.width) - 1
+        for y in range(floor.height):
+            columns |= (room >> (y * floor.pitch)) & row
+        left = (columns & -columns).bit_length() - 1
+        bottom = ((room & -room).bit_length() - 1) // floor.pitch
+        width = columns.bit_length() - left
+        height = (room.bit_length() - 1) // floor.pitch + 1 - bottom
+        centers |= room & floor.box(left + width//4, bottom + height//4, width - 2*(width//4), height - 2*(height//4))
+    return centers
+
+
+def redesign(apt, variant, plan, before, *, space=False, center=False):
     deadline = monotonic() + 1.5
     floor = _Floor(apt, plan)
     catalog = {f['id']: f for f in apt['furniture']}
     near = {w['items'][0] for w in apt['wishes'] if w['type'] == 'near_window'}
-    minimum = sum(w['met'] for w in before['wishes'])
+    required = {w['id'] for w in before['wishes'] if w['met']}
+
+    def acceptable(report):
+        met = {w['id'] for w in report['wishes'] if w['met']}
+        return report['valid'] and (required <= met if space else len(met) >= len(required))
     items = [p.copy() for p in plan['items']]
     trial = dict(plan, items=items)
     rng = Random(str([(p['x'], p['y']) for p in items]))
@@ -27,8 +66,15 @@ def redesign(apt, variant, plan, before):
         boxes[p['id']] = mask, x+w/2, y+h/2
         occupied |= mask
 
+    if space:
+        centers = room_centers(floor) if center else 0
+
+        def measure(mask):
+            return (centers & ~mask).bit_count() if center else largest_rectangle(floor, mask)
+
+        initial = current = measure(occupied)
     moved = 0
-    for p in rng.sample(items, len(items)):
+    for p in (items if space else rng.sample(items, len(items))):
         if monotonic() >= deadline:
             break
         key = p['id']
@@ -41,7 +87,7 @@ def redesign(apt, variant, plan, before):
                 continue
             w, h = (n//STEP for n in (size[::-1] if c.angle % 180 else size))
             distance = ((c.x+w/2-ox)**2 + (c.y+h/2-oy)**2)**0.5
-            if distance * STEP < 60:
+            if not space and distance * STEP < 60:
                 continue
             score = c.contact + min(distance, 40)*4 - 500*bool(c.clearance & other)
             if role == 'bed':
@@ -51,21 +97,27 @@ def redesign(apt, variant, plan, before):
                     continue
                 if any(max(a-c.x-w, c.x-u, b-c.y-h, c.y-v) < 9 for a, b, u, v in floor.doors):
                     continue
-            options.append((score + rng.uniform(0, 100), c))
+            if space:
+                area = measure(other | c.occupied)
+                if area > current:
+                    options.append((area, c.contact - 500*bool(c.clearance & other), c))
+            else:
+                options.append((0, score + rng.uniform(0, 100), c))
 
         original = p.copy()
-        for _, c in sorted(options, reverse=True)[:32]:
+        for area, _, c in sorted(options, key=lambda opt: opt[:2], reverse=True)[:32]:
             if monotonic() >= deadline:
                 break
             p.update(x=c.x*STEP+floor.x0, y=c.y*STEP+floor.y0, angle=c.angle)
             report = validate(apt, variant, trial)
-            if report['valid'] and sum(w['met'] for w in report['wishes']) >= minimum:
+            if acceptable(report):
                 occupied = other | c.occupied
+                current = area
                 moved += 1
                 break
             p.update(original)
     if moved:
         result = orient(apt, trial)
         report = validate(apt, variant, result)
-        if report['valid'] and sum(w['met'] for w in report['wishes']) >= minimum:
-            return result, report, moved
+        if acceptable(report):
+            return result, report, (initial, current) if space else moved

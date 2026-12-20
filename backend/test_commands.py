@@ -1,11 +1,13 @@
 import json
 from math import hypot
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 import interpret
 from main import app
+from planning import best_plan
 
 
 def example():
@@ -21,6 +23,44 @@ def example():
 def edit(monkeypatch, body, **intent):
     monkeypatch.setattr(interpret, '_request', lambda *a, **kw: intent)
     return TestClient(app).post('/api/edit', json=body)
+
+
+@pytest.mark.parametrize('index,text', [(0, 'Больше места!'), (1, 'хочу посвободнее'), (2, 'тесно')])
+def test_space_after_ask(monkeypatch, index, text):
+    batch = Path(__file__).parents[1] / 'docs/Metrazh_Start_Data/batch.json'
+    if not batch.exists():
+        pytest.skip('Starter data is only available in a full checkout')
+    apt = json.loads(batch.read_text(encoding='utf8'))['apartments'][index]
+    plan, before = best_plan(apt, 'base')
+    body = dict(text=text, apartment=apt, variant='base', plan=plan)
+    data = send(monkeypatch, body, 'ask', message='Какой предмет передвинуть?').json()
+    assert data['plan'], data['message']
+    assert data['report']['valid'] and 'м²' in data['message']
+    assert [p['id'] for p in plan['items']] == [p['id'] for p in data['plan']['items']]
+    assert all(not a['met'] or b['met'] for a, b in zip(before['wishes'], data['report']['wishes']))
+    if index == 1:
+        assert next(p for p in data['plan']['items'] if p['id'] == 'B')['x'] >= 340
+
+
+def test_space_center_and_negation(monkeypatch):
+    body = dict(example(), text='освободи центр')
+    body['plan']['items'][1].update(x=530, y=210)
+    data = edit(monkeypatch, body, action='ask').json()
+    assert data['plan'] and 'центр' in data['message']
+    body['text'] = 'не освобождай центр'
+    assert not edit(monkeypatch, body, action='ask').json()['plan']
+
+
+def test_space_measures_one_room_not_total_floor(monkeypatch):
+    body = dict(example(), variant='remodel', text='давай просторнее')
+    wall = body['apartment']['walls'][0]
+    wall['load_bearing'] = False
+    body['plan'].update(remove=['w'], add=[dict(line=wall['line'], door=[350,200,350,290])])
+    body['plan']['items'][1].update(x=530, y=210)
+    data = edit(monkeypatch, body, action='space').json()
+    assert data['plan'] == dict(body['plan'], items=data['plan']['items'])
+    # Right room: 550 × 210 below the sofa; left: 350 × 300 below the bed.
+    assert '11,55 → ' in data['message'] and data['report']['valid']
 
 
 def test_add(monkeypatch):
@@ -105,6 +145,8 @@ def test_no_fake_redesign(monkeypatch):
     result = send(monkeypatch, body, 'redesign').json()
     assert not result['plan'] and not result['report'] and 'не изменён' in result['message']
     assert not edit(monkeypatch, body, action='relocate', item=1).json()['plan']
+    result = edit(monkeypatch, dict(body, text='нужно пространство'), action='space').json()
+    assert not result['plan'] and 'не изменён' in result['message']
 
 
 def test_common_room(monkeypatch):

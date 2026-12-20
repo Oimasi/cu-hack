@@ -1,18 +1,83 @@
 import pytest
 
 import interpret
+from geometry import validate
 from planning import solve_apartment
 
 
-def extract(monkeypatch, placements, view='perspective', furniture=None):
+def extract(monkeypatch, placements, view='perspective', furniture=None, text='', answers=None, **geometry):
     response = dict(name='Комната', outline=[[0, 0], [500, 0], [500, 400], [0, 400]],
                     entry=[200, 0, 290, 0], windows=[], walls=[], wishes=[],
                     furniture=furniture or [dict(id='A', name='Шкаф', size=[120, 60], required=True)],
                     placements=placements)
+    response.update(geometry)
     if view:
         response['view'] = view
     monkeypatch.setattr(interpret, '_request', lambda *args, **kwargs: response)
-    return interpret.extract_with_warnings(interpret.Description(image='data:image/jpeg;base64,/9j/'))
+    return interpret.extract_with_warnings(interpret.Description(image='data:image/jpeg;base64,/9j/', text=text,
+                                                               answers=answers or []))
+
+
+def test_unreachable_photo_doors(monkeypatch):
+    walls = [dict(id=str(x), line=[x, 0, x, 400], door=[x, 100, x, 150], load_bearing=True)
+             for x in (350, 150)]
+    geometry = dict(walls=walls, entry=[20, 0, 110, 0])
+    def check(scene):
+        return validate(scene.apartment.model_dump(), 'base', {'items': []}, partial=True)
+
+    plan = extract(monkeypatch, [], 'plan', **geometry)
+    assert check(plan)['violations'][0]['message'] == 'Нет доступного прямого прохода 60 см через проём 1'
+    scene = extract(monkeypatch, [], text='Комната 500 на 400 см', **geometry)
+    assert check(scene)['valid']
+    assert scene.apartment.outline == plan.apartment.outline
+    for i, wall in enumerate(scene.apartment.walls, 1):
+        assert wall.line == walls[i-1]['line']
+        assert wall.door[3] - wall.door[1] == 80
+        assert any(f'проём {i}' in w and '50' in w and '80' in w for w in scene.warnings)
+    for kwargs in [dict(text='Ширина дверей 50 см'),
+                   dict(answers=[dict(id='d', question='Ширина проёма?', answer='50 см')])]:
+        assert extract(monkeypatch, [], **geometry, **kwargs).apartment.walls == plan.apartment.walls
+
+
+def test_shift_only_estimated_door_along_wall(monkeypatch):
+    outline = [[0, 0], [500, 0], [500, 100], [240, 100], [240, 400], [0, 400]]
+    walls = [dict(id='w', line=[200, 0, 200, 400], door=[200, 200, 200, 280], load_bearing=True)]
+    geometry = dict(outline=outline, entry=[20, 0, 110, 0], walls=walls)
+    scene = extract(monkeypatch, [], **geometry)
+    assert scene.apartment.walls[0].door == [200, 40, 200, 120]
+    assert any('200–280 → 40–120' in w for w in scene.warnings)
+    assert solve_apartment(scene.apartment)['reports']['base']['valid']
+    fixed = extract(monkeypatch, [], known_openings=['w'], **geometry)
+    assert fixed.apartment.walls[0].door == walls[0]['door']
+
+
+def test_office_photo(monkeypatch):
+    scene = extract(monkeypatch, [dict(id='D', back='top', offset=58), dict(id='C', x=81, y=80, angle=0),
+                                  dict(id='L', x=240, y=50, angle=0)],
+                    outline=[[0, 0], [298, 0], [298, 303], [0, 303]], entry=[0, 81, 0, 169],
+                    windows=[[298, 125, 298, 245]], furniture=[
+                        dict(id='D', name='Письменный стол', size=[178, 59], required=True),
+                        dict(id='C', name='Стул', size=[60, 70], required=True),
+                        dict(id='L', name='Торшер', size=[40, 40], required=True)])
+    apt = scene.apartment
+    assert apt.entry == [0, 80, 0, 170] and apt.windows == [[300, 130, 300, 250]]
+    assert [f.size for f in apt.furniture] == [[180, 60], [60, 70]]
+    assert scene.placements == [dict(id='D', x=60, y=240, angle=180), dict(id='C', x=80, y=80, angle=0)]
+    assert any('округл' in w for w in scene.warnings) and any('Торшер' in w for w in scene.warnings)
+    assert solve_apartment(apt, photo=scene.placements)['reports']['base']['valid']
+
+
+def test_small_items(monkeypatch):
+    lamp = dict(id='L', name='Торшер', size=[40, 40], required=True)
+    stool = dict(lamp, name='Табурет')
+    assert extract(monkeypatch, [], furniture=[stool]).apartment.furniture
+    assert extract(monkeypatch, [], furniture=[lamp], text='Не забудь о торшере').apartment.furniture
+    answer = dict(id='lamp', question='Оставить торшер?', answer='Да')
+    assert extract(monkeypatch, [], furniture=[lamp], answers=[answer]).apartment.furniture
+    assert extract(monkeypatch, [], 'plan', [lamp]).apartment.furniture
+    with pytest.raises(interpret.HTTPException) as exc:
+        extract(monkeypatch, [], 'plan', [dict(lamp, size=[41, 40])])
+    assert exc.value.status_code == 502
 
 
 @pytest.mark.parametrize('wall,x,y,angle', [('left', 0, 40, 270), ('right', 440, 40, 90),
