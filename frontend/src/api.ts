@@ -154,10 +154,34 @@ export function generate(furniture: GenerateItem[], onEvent: OnEvent = () => {})
   return withRetry(async () => checkGenerated(await streamPost<GenerateResponse>('/api/generate', { furniture }, onEvent, 90000)))
 }
 
-export async function interpret(text: string, image: string | undefined, onEvent: OnEvent = () => {}): Promise<InterpretResponse> {
-  const body: Record<string, string> = {}
-  if (text.trim()) body.text = text.trim()
-  if (image) body.image = image
+export interface Question { id: string; question: string; options: [string, string, string] }
+export interface Answer { id: string; question: string; answer: string }
+
+function nonBlank(value: unknown): value is string {
+  return typeof value === 'string' && !!value.trim()
+}
+
+export async function clarify(text: string, image?: string, signal?: AbortSignal): Promise<Question[]> {
+  let data: { questions?: unknown }
+  try {
+    data = await post('/api/clarify', { text: text.trim(), image }, { timeout: 30000, signal })
+  } catch (e) {
+    if (e instanceof ApiError && (e.status === 404 || e.status === 405)) return []
+    throw e
+  }
+  const questions = data.questions
+  if (!Array.isArray(questions) || !questions.every(q =>
+    nonBlank(q?.id) && nonBlank(q.question) && Array.isArray(q.options) &&
+    q.options.length === 3 && q.options.every(nonBlank)
+  ) || new Set(questions.map(q => q.id)).size !== questions.length) {
+    throw new ApiError('Сервер вернул некорректные вопросы', 'invalid')
+  }
+  return questions
+}
+
+export async function interpret(text: string, image: string | undefined, answers: Answer[] = [], onEvent: OnEvent = () => {}): Promise<InterpretResponse> {
+  // Сервер без /clarify запрещает дополнительные поля, даже пустой массив.
+  const body = { text: text.trim(), image, answers: answers.length ? answers : undefined }
   const r = checkGenerated(await streamPost<InterpretResponse>('/api/interpret', body, onEvent, 45000))
   return { ...r, warnings: Array.isArray(r.warnings) ? r.warnings : [] }
 }

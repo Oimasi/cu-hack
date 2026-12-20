@@ -7,7 +7,7 @@ import { decodePlan } from './share'
 import {
   addPending, addShared, enqueue, finishPending, liveHandler, loadBatch, parseBatch, state, toast, type AptState, type Source,
 } from './store'
-import type { StreamEvent } from './api'
+import type { Answer, StreamEvent } from './api'
 import type { Apartment, Batch, GenerateResponse } from './types'
 
 const view = ref<'start' | 'work'>('start')
@@ -60,14 +60,20 @@ async function runBuild(source: Source, request: (onEvent: (e: StreamEvent) => v
     if (st) {
       const s = st as AptState
       s.status = 'error'; s.error = msg
-    } else error.value = `${msg}. Текст сохранён — можно повторить.`
+    }
+    if (source === 'interpret' || !st) {
+      error.value = msg
+      view.value = 'start'
+    }
   } finally {
     busy.value = false
     phase.value = ''
   }
 }
 
-function onInterpret(text: string, image?: string) { runBuild('interpret', on => interpret(text, image, on)) }
+function onInterpret(text: string, image: string | undefined, answers: Answer[]) {
+  runBuild('interpret', on => interpret(text, image, answers, on))
+}
 function onGenerate(items: GenerateItem[]) { runBuild('generate', on => generate(items, on)) }
 
 // Ссылка «поделиться»: #plan=...
@@ -87,9 +93,11 @@ onMounted(async () => {
 </script>
 
 <template>
-  <StartScreen v-if="view === 'start'" :busy="busy" :phase="phase" :error="error" :has-work="state.apartments.length > 0"
+  <!-- До конца стрима сохраняем форму на случай обрыва после первого события apartment. -->
+  <StartScreen v-if="view === 'start' || busy" v-show="view === 'start'" :busy="busy" :phase="phase" :error="error"
+               :has-work="state.apartments.length > 0" @clear-error="error = ''"
                @batch="onBatch" @interpret="onInterpret" @solve="onSolve" @generate="onGenerate" @back="view = 'work'" />
-  <Workspace v-else @add="view = 'start'" />
+  <Workspace v-if="view === 'work'" @add="view = 'start'" />
   <div class="toast" :class="{ on: !!state.toast }" role="status" aria-live="polite">{{ state.toast }}</div>
 </template>
 
