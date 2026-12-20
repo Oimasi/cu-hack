@@ -440,5 +440,12 @@ export function mountStart({onFile,onDemo,onCreate}){
  dialog.oncancel=e=>{e.preventDefault();if(!studio.hidden)closeStudio()}
  function show(){if(!dialog.open){dialog.showModal();dialog.scrollTop=0}}
  function hide(){speech?.abort();dialog.close()}
- show();return {show,hide}
+ const stylesheet=$('link')
+ function openStart(){
+  document.body.hidden=false
+  show()
+ }
+ if(stylesheet.sheet)openStart()
+ else stylesheet.onload=stylesheet.onerror=openStart
+ return {show,hide}
 }
