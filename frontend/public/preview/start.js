@@ -434,7 +434,8 @@ export function mountStart({onFile,onDemo,onCreate}){
    if(resizing||speech)return
    run(async()=>{
     const image=await photoSheet(photos)
-    clarify({...(value&&{text:value}),...(image&&{image})})
+    if(image)return onCreate('interpret',{text:value,image,allow_estimates:true})
+    clarify({text:value})
    })
   }else run(()=>onCreate('generate',{furniture:choices()}))
  }

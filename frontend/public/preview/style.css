@@ -1,3 +1,4 @@
+@import './loading.css';
 :root{--pine:#16574d;--accent:var(--pine);--selected:var(--accent);--line:#dce1dc;--ink:#222d2b;--green:#008c73;--red:#cd593e;--pad:clamp(16px,2.7vw,56px)}
 *{box-sizing:border-box}body{margin:0;color:var(--ink);font:15px 'Segoe UI',sans-serif;background:#f8f9f6;overflow-wrap:anywhere}header,section,footer,nav,aside,label,strong,.row,#tools,.zoom{display:flex;align-items:center;gap:12px}header,section,footer,nav,#tools,#reports{padding:0 var(--pad)}header,nav,#tools{background:white;border-bottom:1px solid var(--line)}header{min-height:68px;flex-wrap:wrap;padding-block:12px}strong{font-size:25px;letter-spacing:-1px;gap:9px;color:var(--accent);margin-right:2vw}button,select,input{font:inherit;color:inherit;min-width:0}button,select,input:not([type=checkbox]){background:white;cursor:pointer;border:1px solid var(--line);border-radius:8px;padding:9px 14px;font-weight:600;font-size:14px}button:hover:not(:disabled){background:#edf5ef;border-color:#aac5be}button:disabled{opacity:.5;cursor:default}button.primary{background:var(--accent);color:white;border-color:transparent}.primary:hover:not(:disabled){background:#237367}button:focus-visible,input:focus-visible,.item:focus-visible,select:focus-visible{outline:3px solid #3475ce;outline-offset:2px}#progress{color:#536965;font-size:14px}#save{color:var(--accent)}
 small{display:block;color:#54685f;font-size:13px;font-weight:400}
@@ -97,10 +98,6 @@ fieldset .row label,fieldset button{flex:none;white-space:nowrap}fieldset .row i
 .dropdown summary:hover,.dropdown[open] summary{background:#edf5f0;border-color:#96b6aa}
 .dropdown summary:focus-visible{outline:3px solid #3475ce;outline-offset:2px}
 #panel{position:absolute;top:calc(100% + 6px);right:0;z-index:20;display:flex;flex-direction:column;align-items:stretch;width:min(300px,92vw);max-height:min(65dvh,490px);overflow:auto;background:white;border:1px solid var(--line);border-radius:14px;padding:9px;box-shadow:0 10px 32px #162c2426;gap:5px}
-h2 span[aria-busy=true]:before,.loading:before{content:'';display:inline-block;width:14px;height:14px;border:2px solid #c9ded8;border-top-color:var(--pine);border-radius:50%;animation:turn .8s linear infinite}
-.loading{grid-column:1/-1;text-align:center;padding:12vh 0}
-.loading:before{width:26px;height:26px}
-@keyframes turn{to{transform:rotate(1turn)}}
 #panel{width:min(252px,calc(100vw - 28px));padding:14px;gap:12px}
 #panel aside{order:0;flex-direction:column;align-items:stretch;margin:0;gap:3px}
 #panel label{min-height:32px;cursor:pointer;justify-content:space-between;flex-direction:row-reverse;font-size:15px}
@@ -175,14 +172,12 @@ nav small:empty{display:none}nav button:has(small:empty) span{grid-row:1/3}
 #apartments,#display{margin-left:auto}
 #apartments summary.warning{color:#995700}
 #apartments summary span{max-width:18vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#apartments summary[aria-busy=true] svg{display:none}
-#apartments summary[aria-busy=true]:after{content:'';width:12px;height:12px;border:2px solid #c9ded8;border-top-color:var(--pine);border-radius:50%;animation:turn .8s linear infinite}
 #apartments[open] summary svg{transform:rotate(180deg)}
 #apartments nav,#panel{position:absolute;top:calc(100% + 6px);right:0;z-index:20;display:flex;flex-direction:column;align-items:stretch;width:min(300px,92vw);max-height:min(65dvh,490px);overflow:auto;background:white;border:1px solid var(--line);border-radius:14px;padding:9px;box-shadow:0 10px 32px #162c2426;gap:5px}
 #apartments nav button{display:grid;grid-template-columns:40px minmax(0,1fr);gap:0 8px;justify-content:start;padding:7px 10px;min-height:56px;flex:none}
 #apartments nav svg{margin:0;width:38px}
 #apartments nav small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#apartments nav button[aria-busy=true]:before,h2 span[aria-busy=true]:before,.loading:before{content:'';display:inline-block;width:14px;height:14px;border:2px solid #c9ded8;border-top-color:var(--pine);border-radius:50%;animation:turn .8s linear infinite}
+#apartments nav button[aria-busy=true]:before,h2 span[aria-busy=true]:before{content:'';display:inline-block;width:8px;height:8px;background:var(--pine);border-radius:50%}
 #apartments nav button:before{grid-area:1/1/3/2;justify-self:center}
 #apartments nav button[aria-busy=true] svg{visibility:hidden}
  #display summary,#apartments summary{height:44px}

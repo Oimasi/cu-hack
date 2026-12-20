@@ -67,7 +67,7 @@ def main(url):
     results = load('results.json', 'results')
     failures = 0
     for key, variant, removed, requests in [
-        ('A05', 'base', 'T', ['Убери обеденный стол и добавь две школьные парты',
+        ('A05', 'remodel', 'T', ['Убери обеденный стол и добавь две школьные парты',
                               'Сделай обе парты зелёными']),
         ('A04', 'remodel', 'L', ['Раздели длинный стол на два маленьких']),
     ]:

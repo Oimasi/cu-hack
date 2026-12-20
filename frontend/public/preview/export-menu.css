@@ -1,0 +1,30 @@
+#export-menu{margin:auto;width:min(820px,94vw);height:fit-content;max-height:94dvh;padding:20px 24px 24px;border-radius:20px;box-shadow:0 20px 80px #102f2833;animation:export-open .22s ease-out;overscroll-behavior:contain}
+#export-menu::backdrop{background:#102c2866}
+#export-menu h2{font:normal 28px Georgia,serif;margin:0 0 16px}
+#export-menu h2 button{width:44px;height:44px;padding:0;border:0;border-radius:50%;font:24px 'Segoe UI',sans-serif}
+.export-body{display:grid;grid-template-columns:1fr 280px;gap:24px}
+.export-sheet{position:relative;display:grid;place-items:center;min-width:0;background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.export-sheet img{position:absolute;width:100%;height:100%;object-fit:contain}
+.export-sheet [role=status]{padding:18px;text-align:center;color:#455d53}
+#export-menu form{display:grid;gap:12px}
+#export-menu fieldset{display:grid;grid-template-columns:1fr 1fr;gap:6px;border:0;padding:0;margin:0}
+#export-menu legend{padding:0;margin-bottom:6px;font:14px 'Segoe UI',sans-serif}
+#export-menu label{min-height:44px;justify-content:center;gap:8px;font-size:15px}
+#export-menu fieldset label{position:relative;border-radius:9px;border:1px solid var(--line);font-weight:600}
+#export-menu fieldset label:hover{background:#edf5ef}
+#export-menu fieldset label:has(:checked){background:#e5f2eb;border-color:var(--accent);color:var(--accent)}
+#export-menu fieldset label:has(:focus-visible){outline:3px solid #3475ce;outline-offset:2px}
+#export-menu input[type=radio]{position:absolute;width:100%;height:100%;margin:0;opacity:0}
+.export-layers{display:grid;grid-template-columns:1fr 1fr}
+#export-menu small[hidden]{display:none}
+#export-menu form button{position:static;min-height:46px;margin:0;font-size:15px}
+#export-menu form button[type=button]{color:var(--accent)}
+@keyframes export-open{from{opacity:0;transform:translateY(12px)}}
+@media(max-width:700px){
+ #export-menu{padding:12px 16px 18px;width:min(94vw,480px)}
+ #export-menu h2{font-size:24px;margin-bottom:8px}
+ .export-body{grid-template-columns:1fr;gap:14px}
+ .export-sheet{height:clamp(150px,32dvh,310px)}
+ #export-menu form{gap:9px}
+}
+@media(prefers-reduced-motion:reduce){#export-menu{animation:none}}

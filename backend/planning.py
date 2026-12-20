@@ -1,8 +1,10 @@
 from copy import deepcopy
+from itertools import combinations
 from math import ceil, sqrt
 from time import monotonic
 from uuid import uuid4
 
+import drawing_fit
 from dense import recover
 from facing import orient
 from geometry import validate
@@ -134,7 +136,65 @@ def best_plan(apt: dict, variant: str, emit=None, *, flexible=False):
     return (best[1] if grouped else orient(apt, best[1])), best[2]
 
 
-def solve_apartment(apartment: Apartment, emit=None, *, photo=None, warnings=None, flexible=False) -> dict:
+def _drawing_plans(apartment, boxes, targets, warnings, deadline):
+    apt = apartment.model_dump()
+    furniture = apt['furniture']
+
+    def area(item):
+        w, h = item['size']
+        return w*h
+
+    candidates = []
+    for item in furniture:
+        x, y, u, v = boxes[item['id']]
+        if all(a <= b for a, b in zip(sorted(item['size']), sorted((u-x, v-y)))):
+            candidates.append(item)
+
+    def fit(group, improve=False):
+        return drawing_fit.best(dict(apt, furniture=list(group)), boxes, targets, improve=improve)
+
+    # Reserve one solver call for the alternative. Keep a valid incumbent on timeout.
+    kept = []
+    base = fit(kept)
+    stop = min(deadline - 3.2, monotonic() + 6)
+    full = fit(candidates) if candidates and monotonic() < stop else None
+    if full:
+        kept, base = candidates, full
+    else:
+        # A crowded room can exhaust a search. Secure a usable draft before trying larger subsets.
+        for item in sorted(candidates, key=area):
+            if monotonic() >= stop:
+                break
+            found = fit([*kept, item])
+            if found:
+                kept.append(item)
+                base = found
+    for size in range(len(candidates) - 1, len(kept), -1):
+        for group in combinations(candidates, size):
+            if monotonic() >= stop:
+                break
+            found = fit(group)
+            if found:
+                kept, base = list(group), found
+                break
+        if len(kept) == size or monotonic() >= stop:
+            break
+    ids = {item['id'] for item in kept}
+    for item in apartment.furniture:
+        if item.id not in ids:
+            item.required = False
+            if warnings is not None:
+                warnings.append(f'«{item.name[:100]}»: не удалось разместить в своей комнате с сохранением проходов.')
+    improved = fit(kept, True) if monotonic() < deadline - 1.6 else None
+    plan, report = improved or base
+    return {'base': base, 'remodel': (dict(plan, add=[], remove=[]), report)}
+
+
+def solve_apartment(apartment: Apartment, emit=None, *, photo=None, warnings=None, flexible=False,
+                    room_boxes=None, deadline=None) -> dict:
+    drawing = None
+    if room_boxes is not None:
+        drawing = _drawing_plans(apartment, room_boxes, photo or [], warnings, deadline or monotonic() + 10)
     apt = apartment.model_dump()
     if emit:
         emit({'type': 'apartment', 'apartment': apt})
@@ -143,12 +203,14 @@ def solve_apartment(apartment: Apartment, emit=None, *, photo=None, warnings=Non
     for variant in ('base', 'remodel'):
         if emit:
             emit({'type': 'search', 'variant': variant})
-        reconstruct = variant == 'base' and photo is not None
-        if flexible and variant == 'remodel':
+        reconstruct = not drawing and variant == 'base' and photo is not None
+        if drawing:
+            result[variant], reports[variant] = drawing[variant]
+        elif flexible and variant == 'remodel':
             result[variant], reports[variant] = _flexible_remodel(apt, unchanged, emit)
         else:
             result[variant], reports[variant] = best_plan(apt, variant, None if reconstruct else emit)
-        if flexible and variant == 'base':
+        if not drawing and flexible and variant == 'base':
             # Keep the optimized layout independent of the reconstructed photo coordinates.
             unchanged = kitchen.best(apt) or deepcopy((result[variant], reports[variant]))
         if reconstruct:

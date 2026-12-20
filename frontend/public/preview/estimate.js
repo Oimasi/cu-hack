@@ -1,6 +1,7 @@
 import {esc} from './plans.js'
 import {rates} from './rates.js'
 import {furnitureRates} from './furniture-rates.js'
+import {downloadList} from './buy-all.js'
 
 const diff=(a,b)=>[...a].filter(x=>!b.has(x))
 
@@ -68,7 +69,7 @@ export function inventory(work,settings={},original=work){
    if(!groups.has(key)){
     const rate=actual?null:furnitureRates.find(r=>r.pattern.test(f.name))
     const initial=actual??rate?.price??'',saved=settings[key]
-    groups.set(key,{key,name:f.name??item.id,rate,actual,initial,price:saved?.price??initial,owned:saved?.owned??false,base:0,remodel:0})
+    groups.set(key,{key,name:f.name??item.id,size:f.size,product,rate,actual,initial,price:saved?.price??initial,owned:saved?.owned??false,base:0,remodel:0})
    }
    groups.get(key)[variant]++
   }
@@ -242,6 +243,7 @@ function draw(){
  get('[data-cost]').textContent='Нет расчёта'
  get('[data-parts]').textContent=get('[data-left]').textContent=''
  get('[data-mark]').hidden=!measurements?.lengths.some(Boolean)
+ get('[data-buy]').disabled=!!work.result.remodel?.reason||!rows.some(r=>r.remodel&&!r.owned)
  for(const el of panel.querySelectorAll('[data-value]'))el.value=book[el.dataset.value]??defaults[el.dataset.value]??''
  get('[role=alert]').textContent=storageError?'Хранилище недоступно. Изменения не сохранятся.':''
  expenses()
@@ -258,6 +260,8 @@ function mount(){
  panel.innerHTML=`<div class="est-head"><h2 id="estimate-title">Смета</h2><button aria-label="Закрыть смету">×</button></div>
  <div role="alert" class="warning"></div>
  <div class="est-summary" aria-live="polite"><div>С ремонтом · ориентир <b data-cost></b></div><div>Уже оплачено <b data-paid></b></div></div>
+ <button class="primary" data-buy aria-describedby="buy-info">Купить всё</button>
+ <small id="buy-info">Скачать TXT со ссылками на мебель из плана «После»</small>
  <p data-parts></p><p data-left></p><button data-mark></button>
  <div data-content></div>
  <h3>Оплачено</h3>
@@ -266,6 +270,7 @@ function mount(){
  <input name="sum" aria-label="Сумма, ₽" placeholder="Сумма, ₽" ${amount} min="0.01" required><button class="primary">Записать</button></form><div data-list></div>`
  document.body.append(panel)
  get('button').onclick=()=>panel.close()
+ get('[data-buy]').onclick=()=>downloadList(rows)
  get('[data-mark]').onclick=()=>{
   if(!measurements||book.expenses.some(e=>e.jobs===true))return
   const jobs=labor(measurements.lengths,book)

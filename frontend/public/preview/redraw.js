@@ -12,12 +12,9 @@ export function updateRedraw(active,onFile){
 }
 
 function edit(active,onFile){
- const {a,result}=active.work
+ const {a}=active.work
  const dialog=document.createElement('dialog')
  dialog.setAttribute('aria-label','Изменить план')
- const remodel=result?.remodel
- const {remove=[],add=[]}=Array.isArray(remodel?.items)?remodel:{}
- const walls=a.walls.filter(w=>!remove.includes(w.id)).concat(add.map(w=>({...w,load_bearing:false})))
  const frame=document.createElement('iframe')
  frame.title='Изменить план'
  frame.src='/studio/#builder'
@@ -31,7 +28,7 @@ function edit(active,onFile){
  function receive({origin,source,data}){
   if(origin!==location.origin || source!==frame.contentWindow || !dialog.open)return
   if(data?.type==='redraw:ready'){
-   frame.contentWindow.postMessage({type:'redraw:init',name:a.name,outline:a.outline,entry:a.entry,windows:a.windows,walls},location.origin)
+   frame.contentWindow.postMessage({type:'redraw:init',name:a.name,outline:a.outline,entry:a.entry,windows:a.windows,walls:a.walls},location.origin)
   }
   if(data?.type==='redraw:cancel'||data?.type==='metrazh:close')dialog.close()
   if(data?.type!=='redraw:done')return

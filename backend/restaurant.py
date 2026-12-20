@@ -36,8 +36,11 @@ def best(apt, variant):
     # Keep a transverse aisle to the old side door until it moves onto the entry axis.
     booths = list(zip(tables, benches[::2], benches[1::2]))
     lengths = [max(f['size'][0] for f in group) for group in booths]
-    row = front + 20
-    gap = (rear - (20 if remodel else 150) - row - sum(lengths)) // 20 * 10
+    # Allow guests to slide onto either end of each two-seat bench.
+    row = front + 60 if remodel else min(front + 60, rear - 150 - sum(lengths) - 120)
+    if row < front:
+        return None
+    gap = (rear - (60 if remodel else 150) - row - sum(lengths)) // 20 * 10
     if gap < 60:
         return None
     for (table, window, aisle), length in zip(booths, lengths):

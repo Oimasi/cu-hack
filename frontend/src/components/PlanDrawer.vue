@@ -3,7 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, reactive, ref, useId, watch
 import { bbox, fmtLen, GRID, outlineEdges, snap, solidParts } from '../geometry'
 import {
   draftRooms, edges, finishDraft, fixturesError, lengthOf, moveVertex, opening, outlineError,
-  rectangle, reshape, segment, templateSize, type Draft,
+  MAX_SIDE, MAX_WALLS, rectangle, reshape, segment, templateSize, type Draft,
 } from '../drawer'
 import PlanWizard from './builder/PlanWizard.vue'
 import type { Apartment, Pt, Seg } from '../types'
@@ -94,8 +94,8 @@ watch([width, depth], () => { if (pro.value || editing.value) resizeBox() })
 function resizeBox() {
   const w = width.value, h = depth.value
   select(tool.value)
-  if (![w, h].every(n => n >= 200 && n <= 1000 && n % GRID === 0)) {
-    sizeError.value = 'Ширина и глубина — от 200 до 1000 см с шагом 10 см.'
+  if (![w, h].every(n => n >= 200 && n <= MAX_SIDE && n % GRID === 0)) {
+    sizeError.value = `Ширина и глубина — от 200 до ${MAX_SIDE} см с шагом 10 см.`
     return
   }
   const next = reshape(box, rectangle(w, h))
@@ -116,11 +116,11 @@ const editing = ref(false)
 function loadPlan({ source, origin, data }: MessageEvent) {
   if (source !== window.parent || origin !== location.origin || editing.value || data?.type !== 'redraw:init') return
   const { outline, entry, windows, walls } = data
-  Object.assign(custom, { outline, entry, windows, walls, closed: true })
+  wizardDraft.value = { outline, entry, windows, walls, closed: true, imported: true }
   name.value = data.name
   editing.value = true
   touring.value = offer.value = false
-  mode(true)
+  select(walls.length ? 'door' : 'entry')
 }
 function cancelEdit(e: KeyboardEvent) {
   if (editing.value && e.key === 'Escape') window.parent.postMessage({ type: 'redraw:cancel' }, location.origin)
@@ -166,7 +166,7 @@ const hint = computed(() => {
 const frame = computed(() => {
   if (!free.value) return bbox(box.outline)
   // При правке углов сетка неподвижна. Для расстановки увеличиваем готовый контур.
-  if (tool.value === 'corner' || fixturesError(custom)) return { x: 0, y: 0, w: 1000, h: 1000 }
+  if (tool.value === 'corner' || !custom.closed) return { x: 0, y: 0, w: MAX_SIDE, h: MAX_SIDE }
   return bbox(custom.outline)
 })
 const pad = computed(() => Math.max(frame.value.w, frame.value.h) * 0.12)
@@ -220,8 +220,8 @@ function target(p: Pt): Pt {
     const hit = nearest(p, supports)
     if (hit) [x, y] = hit.point
   } else {
-    x = clamp(x, 0, 1000)
-    y = clamp(y, 0, 1000)
+    x = clamp(x, 0, MAX_SIDE)
+    y = clamp(y, 0, MAX_SIDE)
     const first = custom.outline[0]
     if (first && custom.outline.length >= 3) {
       if (Math.abs(first[0] - x) <= px.value * 9) x = first[0]
@@ -271,8 +271,8 @@ function mark(p: Pt, radius: number) {
     }
     next.entry = opening(hit.line, 90, hit.point)
   } else {
-    if (tool.value === 'wall' && d.walls.length >= 3) {
-      error.value = 'Можно добавить не больше трёх перегородок.'
+    if (tool.value === 'wall' && d.walls.length >= MAX_WALLS) {
+      error.value = `Можно добавить не больше ${MAX_WALLS} перегородок.`
       return
     }
     if (tool.value === 'window' && !hit) {
@@ -319,7 +319,7 @@ function move(e: PointerEvent) {
   }
   if (!drag.moved || drag.index < 0) return
   const { before, index } = drag
-  const to: Pt = [clamp(p[0], 0, 1000), clamp(p[1], 0, 1000)]
+  const to: Pt = [clamp(p[0], 0, MAX_SIDE), clamp(p[1], 0, MAX_SIDE)]
   const points = moveVertex(before.outline, before.closed, index, to)
   const next = reshape(before, points)
   error.value = outlineError(points, before.closed) || (before.closed ? fixturesError(next) : '')
@@ -367,9 +367,18 @@ const preview = computed(() => {
     return segment(anchor.value, aim.value)
 })
 const path = ([x, y, u, v]: Seg) => `M${x} ${-y}L${u} ${-v}`
+const labeledRooms = computed(() => {
+  const lines = [...outer.value, ...draft.value.walls.map(w => w.line)]
+  return rooms.value.filter(({ label: [x, y] }) => !lines.some(([l, b, r, t]) =>
+    x + 36 * px.value >= l && x - 36 * px.value <= r && y + 12 * px.value >= b && y - 12 * px.value <= t))
+})
 const dimensions = computed(() => {
   const normals = draft.value.closed ? outlineEdges(draft.value.outline) : []
-  return [...outer.value, ...draft.value.walls.map(w => w.line)].map((line, i) => {
+  const gap = 36 * px.value
+  const interior = draft.value.walls.map(w => w.line).filter(([x, y, u, v], i, lines) =>
+    !lines.some(([l, b, r, t], j) => i !== j && (x === u) === (l === r) &&
+      l <= u + gap && r >= x - gap && b <= v + gap && t >= y - gap))
+  return [...outer.value, ...interior].map((line, i) => {
     const [x, y, u, v] = line
     const { nx, ny } = normals[i] ?? (x === u ? { nx: -1, ny: 0 } : { nx: 0, ny: 1 })
     const pos = i >= outer.value.length && lengthOf(line) > 100 * px.value ? 0.23 : 0.5
@@ -402,7 +411,7 @@ const dimensions = computed(() => {
                 :name="name" :touring="touring" @end-tour="endTour" @done="emit('done', $event)" />
     <div v-else class="layout">
       <div class="settings">
-        <div class="seg" role="group" aria-label="Форма квартиры">
+        <div v-if="!editing" class="seg" role="group" aria-label="Форма квартиры">
           <button type="button" :aria-pressed="!free" @click="mode(false)">Прямоугольник</button>
           <button type="button" :aria-pressed="free" @click="mode(true)">Свободный контур</button>
         </div>
@@ -411,10 +420,10 @@ const dimensions = computed(() => {
         </label>
         <div v-if="!free" class="pair">
           <label class="field">Ширина, см
-            <input v-model.number="width" class="input" type="number" min="200" max="1000" step="10" inputmode="numeric" />
+            <input v-model.number="width" class="input" type="number" min="200" :max="MAX_SIDE" step="10" inputmode="numeric" />
           </label>
           <label class="field">Глубина, см
-            <input v-model.number="depth" class="input" type="number" min="200" max="1000" step="10" inputmode="numeric" />
+            <input v-model.number="depth" class="input" type="number" min="200" :max="MAX_SIDE" step="10" inputmode="numeric" />
           </label>
         </div>
         <div v-else class="pair">
@@ -484,7 +493,7 @@ const dimensions = computed(() => {
           </g>
           <text v-for="({ len, transform }, i) in dimensions" :key="i" :transform="transform"
                 :font-size="12 * px" :stroke-width="5 * px" fill="var(--ink)">{{ fmtLen(len) }} м</text>
-          <text v-for="room in rooms" :key="room.id" class="room" :x="room.label[0]" :y="-room.label[1]"
+          <text v-for="room in labeledRooms" :key="room.id" class="room" :x="room.label[0]" :y="-room.label[1]"
                 :font-size="14 * px" :stroke-width="6 * px" fill="var(--ink)">{{ area(room.area) }}</text>
           <g v-if="tool === 'corner'">
             <circle v-for="([x, y], i) in custom.outline" :key="i" :cx="x" :cy="-y" :r="px * (i ? 5 : 7)"

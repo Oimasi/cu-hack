@@ -1,12 +1,16 @@
 import { bbox, computeRooms, GRID, outlineEdges, pointInPolygon, roomAt, signedArea, snap, wallsFor } from './geometry.ts'
 import type { Apartment, Pt, Seg, Wall } from './types'
 
+export const MAX_SIDE = 2000
+export const MAX_WALLS = 12
+
 export interface Draft {
+  imported?: boolean
   outline: Pt[]
   closed: boolean
   entry: Seg | null
   windows: Seg[]
-  walls: Omit<Wall, 'id'>[]
+  walls: (Omit<Wall, 'id'> & { id?: string })[]
 }
 
 export function rectangle(width: number, depth: number): Pt[] {
@@ -39,7 +43,7 @@ export function opening(line: Seg, width: number, center?: Pt): Seg {
 export function outlineError(points: Pt[], closed: boolean): string {
   if (closed && points.length < 4) return 'Для замыкания нужно хотя бы четыре угла.'
   const { w, h } = bbox(points)
-  if (w > 1000 || h > 1000) return 'Габариты квартиры не должны превышать 1000 × 1000 см.'
+  if (w > MAX_SIDE || h > MAX_SIDE) return `Габариты квартиры не должны превышать ${MAX_SIDE} × ${MAX_SIDE} см.`
   const lines = edges(points, closed)
   for (const [i, line] of lines.entries()) {
     if (!valid(line)) return 'Ставьте разные точки по горизонтали или вертикали с шагом 10 см.'
@@ -76,18 +80,20 @@ function everySide(line: Seg, test: (a: Pt, b: Pt) => boolean) {
 
 export function fixturesError(d: Draft): string {
   const outer = edges(d.outline)
-  if (d.entry && lengthOf(d.entry) !== 90) return 'Ширина входа должна быть 90 см.'
+  if (!d.imported && d.entry && lengthOf(d.entry) !== 90) return 'Ширина входа должна быть 90 см.'
   const openings = d.entry ? [d.entry, ...d.windows] : d.windows
   for (const [i, s] of openings.entries()) {
     if (!valid(s) || !outer.some(e => contains(e, s))) return 'Вход и каждое окно должны лежать целиком на одной наружной стене.'
     if (openings.slice(0, i).some(t => intersects(s, t))) return 'Окна и вход не должны пересекаться или касаться друг друга.'
   }
-  if (d.walls.length > 3) return 'Можно добавить не больше трёх перегородок.'
-  for (const [i, { line, door }] of d.walls.entries()) {
+  if (d.walls.length > MAX_WALLS) return `Можно добавить не больше ${MAX_WALLS} перегородок.`
+  for (const [i, { id, line, door }] of d.walls.entries()) {
     if (!valid(line) || !everySide(line, (a, b) => pointInPolygon(...a, d.outline) && pointInPolygon(...b, d.outline)))
       return 'Проведите перегородку внутри квартиры, без выхода за контур.'
-    if (!door || !valid(door) || !contains(line, door) || lengthOf(door) < 80 || lengthOf(door) > 120 ||
-      (line[0] === door[0] && line[1] === door[1]) || (line[2] === door[2] && line[3] === door[3]))
+    if (!door || !valid(door) || !contains(line, door)) return 'Проём должен целиком лежать на перегородке.'
+    // В FORMAT.md отступы и ширина ограничены только для новых перегородок.
+    if (!id && (lengthOf(door) < 80 || lengthOf(door) > 120 ||
+      (line[0] === door[0] && line[1] === door[1]) || (line[2] === door[2] && line[3] === door[3])))
       return 'Для проёма нужно 80–120 см и хотя бы по 10 см стены с обеих сторон.'
     if (openings.some(s => intersects(s, line))) return 'Перегородка не должна касаться окна или входа.'
     for (const other of d.walls.slice(0, i)) {
@@ -106,9 +112,15 @@ export function fixturesError(d: Draft): string {
 }
 
 function apartment(d: Draft, name: string, entry: Seg): Apartment {
+  const ids = new Set(d.walls.map(w => w.id))
+  let serial = 1
+  const walls = d.walls.map(wall => {
+    while (ids.has(`w${serial}`)) serial++
+    return { ...wall, id: wall.id ?? `w${serial++}` }
+  })
   return {
     id: 'MY', name, outline: d.outline, entry, windows: d.windows,
-    walls: d.walls.map((wall, i) => ({ ...wall, id: `w${i + 1}` })), furniture: [], wishes: [],
+    walls, furniture: [], wishes: [],
   }
 }
 
@@ -158,7 +170,7 @@ export function reshape(d: Draft, outline: Pt[]): Draft {
     const [x, y, u, v] = w.line
     const line: Seg = [...end(x, y), ...end(u, v)]
     if (line.every((n, i) => n === w.line[i])) return w
-    return { ...w, line, door: w.door && opening(line, lengthOf(w.door)) }
+    return { ...w, line }
   })
   return { ...d, outline, entry: d.entry && follow(d.entry), windows: d.windows.map(follow), walls }
 }

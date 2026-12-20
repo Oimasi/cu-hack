@@ -5,6 +5,8 @@
 // apartment, keeping the camera and finishes. Call view() to dispose as before.
 // Check A05 base → setPlan(remodel) → replay(): two dashed footprints, one
 // green partition, then setPlan(base, {animate:false}) restores all three walls.
+// Perf check: A05 remodel with reduced motion → close/reopen → recolor D1.
+// First draw uses the viewport; recolor preserves shadows, moving D1 redraws them.
 import * as T from './three.min.js'
 import {meetingKind} from '../plans.js'
 import { createWalk } from './walk.js'
@@ -108,13 +110,25 @@ function hitItem(canvas,scene,view,e){
   return hits.sort((a,b)=>a.distance-b.distance)[0]?.object.parent.userData.itemId??null
 }
 
+// Keep at most one idle context and its immutable textures for quick plan switches.
+let idle
+function releaseIdle(){
+  if(!idle)return
+  const {renderer,surfaces,timer}=idle
+  idle=null;clearTimeout(timer)
+  Object.values(surfaces).forEach(map=>map.dispose())
+  renderer.dispose();renderer.forceContextLoss()
+}
 const validHex=hex=>typeof hex==='string'&&/^#[0-9a-f]{6}$/i.test(hex)
 export function mount3D(container,apartment,plan,{onSelect,onMove,appearances={},wallColor}={}){
   const root=document.createElement('div')
   root.style.cssText='position:relative;width:100%;height:100%;overflow:hidden;isolation:isolate;color:var(--ink,#222d2b)'
   container.append(root)
-  let renderer
-  try{renderer=new T.WebGLRenderer({antialias:true,alpha:true})}catch{
+  if(idle?.renderer.getContext().isContextLost())releaseIdle()
+  let renderer=idle?.renderer
+  const surfaces=idle?.surfaces??{}
+  clearTimeout(idle?.timer);idle=null
+  try{renderer??=new T.WebGLRenderer({antialias:true,alpha:true})}catch{
     root.textContent='Для обзора в 3D нужен WebGL 2. Откройте план в 2D.'
     return Object.assign(()=>root.remove(),{select(){},setColor(){},setPosition(){},setWallColor(){},replay(){},setPlan(){}})
   }
@@ -124,6 +138,7 @@ export function mount3D(container,apartment,plan,{onSelect,onMove,appearances={}
   root.append(canvas)
   renderer.setPixelRatio(Math.min(devicePixelRatio,2))
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap
+  renderer.shadowMap.autoUpdate=false
   const scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,1,6000)
   const {outline,windows,entry,furniture}=apartment
   const xs=outline.map(p=>p[0]),ys=outline.map(p=>p[1])
@@ -143,7 +158,8 @@ export function mount3D(container,apartment,plan,{onSelect,onMove,appearances={}
   const fill=new T.DirectionalLight('#dceaff',.62)
   fill.position.set(-sun.position.x,span*.5,-sun.position.z)
   scene.add(sun,fill,new T.HemisphereLight('#fffaff','#ffead9',1.78))
-  const maps={floor:surface('floor'),wood:surface('wood'),linen:surface('linen'),throw:surface('throw')}
+  for(const kind of ['floor','wood','linen','throw'])surfaces[kind]??=surface(kind)
+  const maps={...surfaces}
   const materials=new Map(),geometries=new Map()
   function material(color){
     if(typeof color!=='string')return color
@@ -704,7 +720,7 @@ export function mount3D(container,apartment,plan,{onSelect,onMove,appearances={}
   camera.position.copy(home).add(target);controls.target.copy(target);controls.update()
   const reduced=matchMedia('(prefers-reduced-motion: reduce)')
   controls.enableDamping=!reduced.matches;controls.dampingFactor=.2
-  var tb;let frame=0,active=true,transition,view,press,selected=null,drag,walk,motion
+  var tb;let frame=0,active=false,sized=false,transition,view,press,selected=null,drag,walk,motion
   function pose(piece,{x,z,angle,sx,sz},amount=1,lift=0){
     const {g,contact}=piece
     piece.amount=amount
@@ -715,6 +731,7 @@ export function mount3D(container,apartment,plan,{onSelect,onMove,appearances={}
     contact.material.opacity=piece.strength*amount/(1+lift*.08)
   }
   function place(piece,x,y){
+    renderer.shadowMap.needsUpdate=true
     piece.to=destination(piece,x,y,piece.to.angle)
     pose(piece,piece.to);updateArt()
   }
@@ -822,6 +839,7 @@ export function mount3D(container,apartment,plan,{onSelect,onMove,appearances={}
   }
   function advanceMotion(now){
     if(!motion)return
+    renderer.shadowMap.needsUpdate=true
     motion.start??=now
     const elapsed=reduced.matches||now===Infinity?motion.end:now-motion.start
     for(const update of motion.tracks)update(elapsed)
@@ -841,7 +859,7 @@ export function mount3D(container,apartment,plan,{onSelect,onMove,appearances={}
     const piece=pieces.find(p=>p.id===id)
     if(!piece?.to||!Number.isFinite(x)||!Number.isFinite(y))return
     advanceMotion(Infinity)
-    place(piece,x,y);walk.refresh();renderer.shadowMap.needsUpdate=true;request()
+    place(piece,x,y);walk.refresh();request()
   }
   function select(id){
     const next=pieces.some(piece=>piece.to&&piece.id===id)?id:null
@@ -917,7 +935,8 @@ export function mount3D(container,apartment,plan,{onSelect,onMove,appearances={}
     const {piece}=carry,{x:px,y:py,yaw}=walk.pose,[,,w,h]=piece.block
     const dist=70+Math.hypot(w,h)/2,snap=(n,min,max)=>Math.max(min,Math.min(max,Math.round(n/10)*10))
     const nx=snap(px+Math.sin(yaw)*dist-w/2,cx-W/2,cx+W/2-w),ny=snap(py+Math.cos(yaw)*dist-h/2,cy-D/2,cy+D/2-h)
-    if(nx!==piece.block[0]||ny!==piece.block[1]){place(piece,nx,ny);renderer.shadowMap.needsUpdate=true}
+    if(nx!==piece.block[0]||ny!==piece.block[1])place(piece,nx,ny)
+    if(piece.g.position.y!==14)renderer.shadowMap.needsUpdate=true
     piece.g.position.y=14
   }
   function drop(commit){
@@ -975,7 +994,7 @@ export function mount3D(container,apartment,plan,{onSelect,onMove,appearances={}
     }
     e.preventDefault();e.stopImmediatePropagation();animateCamera(factor)
   })
-  function request(){if(active&&!frame)frame=requestAnimationFrame(draw)}
+  function request(){if(active&&sized&&!frame)frame=requestAnimationFrame(draw)}
   function draw(now){
     frame=0
     advanceMotion(now)
@@ -995,12 +1014,13 @@ export function mount3D(container,apartment,plan,{onSelect,onMove,appearances={}
     const dir=camera.position.clone().sub(controls.target).normalize()
     if(inside.visible!==walk.indoor)renderer.shadowMap.needsUpdate=true
     inside.visible=walk.indoor
-    renderer.shadowMap.autoUpdate=!inside.visible
     for(const {g,upper,outer,nx,nz,rise} of walls){
       g.visible=upper.visible=rise>.001
       if(!g.visible)continue
       const cut=outer?clamp((nx*dir.x+nz*dir.z+.08)*5):0
-      g.scale.y=rise*(1-.9*cut*(1-walk.raise))
+      const height=rise*(1-.9*cut*(1-walk.raise))
+      if(g.scale.y!==height)renderer.shadowMap.needsUpdate=true
+      g.scale.y=height
       for(const child of g.children)if(child.name==='cap')child.visible=!inside.visible
     }
     for(const piece of pieces){
@@ -1016,6 +1036,7 @@ export function mount3D(container,apartment,plan,{onSelect,onMove,appearances={}
       piece.rim.visible=piece.glow>0;piece.rim.opacity=.92*piece.glow*piece.amount
     }
     renderer.render(scene,view)
+    if(loading.isConnected)loading.remove()
   }
   controls.addEventListener('change',request)
   controls.addEventListener('start',()=>{transition=null})
@@ -1040,26 +1061,37 @@ export function mount3D(container,apartment,plan,{onSelect,onMove,appearances={}
   setPlan(plan,{animate:false})
   walk=createWalk({root,canvas,bar,outline,windows,blocks,cx,cy,W,D,camera,controls,reduced,request,
     onSwitch(){drop(true);cancel();setTimeout(toolbar,0);advanceMotion(Infinity);transition=null;renderer.shadowMap.needsUpdate=true}})
+  const loading=document.createElement('div')
+  loading.setAttribute('role','status')
+  loading.style.cssText='position:absolute;inset:0;display:grid;place-content:center;text-align:center;pointer-events:none;font:600 14px/1.6 Segoe UI,sans-serif;color:var(--pine,#16574d)'
+  loading.textContent=`Моделей на плане: ${pieces.filter(p=>p.to).length}. Готовим свет и тени…`
+  root.append(loading)
   const resize=new ResizeObserver(()=>{
     const w=root.clientWidth,h=root.clientHeight
-    if(!w||!h)return
+    sized=!!(w&&h)
+    if(!sized)return
     renderer.setSize(w,h,false)
     const aspect=w/h,half=Math.max((W*.92+D*.41+50)/aspect,(D*.92+W*.41)*.8+182)*.535
     Object.assign(camera,{left:-half*aspect,right:half*aspect,top:half,bottom:-half})
     camera.updateProjectionMatrix();request()
   })
   resize.observe(root)
-  const visibility=new IntersectionObserver(([e])=>{active=e.isIntersecting;if(active)request()})
+  // Wait for the measured viewport instead of rendering the default 300×150 canvas first.
+  const visibility=new IntersectionObserver(([e])=>{active=e.isIntersecting&&!taps.signal.aborted;if(active)request()})
   visibility.observe(root)
   if(wallColor)setWallColor(wallColor)
   for(const {id} of pieces)if(appearances[id]?.hex)setColor(id,appearances[id].hex)
   replay();request()
   function cleanup(){
+    if(taps.signal.aborted)return
     taps.abort()
     active=false;cancelAnimationFrame(frame);resize.disconnect();visibility.disconnect();walk.dispose();controls.dispose()
     const resources=new Set([...Object.values(maps),...materials.values(),...geometries.values(),glass,accent])
     scene.traverse(o=>{if(o.isMesh){resources.add(o.geometry);[o.material].flat().forEach(m=>resources.add(m))}})
-    resources.forEach(r=>r.dispose());sun.shadow.dispose();renderer.dispose();renderer.forceContextLoss();root.remove()
+    Object.values(surfaces).forEach(map=>resources.delete(map))
+    resources.forEach(r=>r.dispose());sun.shadow.dispose();root.remove()
+    releaseIdle()
+    idle={renderer,surfaces,timer:setTimeout(releaseIdle,20000)}
   }
   return Object.assign(cleanup,{select,setColor,setPosition,setWallColor,replay,setPlan})
 }
