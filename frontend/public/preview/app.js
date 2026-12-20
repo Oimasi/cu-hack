@@ -16,6 +16,22 @@ const phone=mobile({move,finish:clearSelection,
 const label=j=>j.error?'Ошибка':j.phase||(!j.work?'В очереди':variants.some(v=>j.work.result[v].reason)?'Есть отказ':'Готово')
 const message=e=>e.name==='TimeoutError'?'Сервер не ответил за 60 секунд':e.name==='TypeError'?'Не удалось получить данные сервера':e.message
 
+function setMode(mode){
+ document.body.dataset.mode=mode
+ for(const b of $('#mode').children)b.setAttribute('aria-pressed',b.value===mode)
+ phone.setMode(mode==='3d')
+}
+let initialMode='3d'
+try{if(localStorage.getItem('metrazh.view')==='plan')initialMode='plan'}catch{}
+setMode(initialMode)
+$('#mode').onclick=e=>{
+ const mode=e.target.value
+ if(!mode||mode===document.body.dataset.mode||drag)return
+ setMode(mode)
+ try{localStorage.setItem('metrazh.view',mode)}catch{}
+ if(active)render(true)
+}
+
 function progress(){
  view.refresh()
  const ready=jobs.filter(j=>j.original).length,errors=jobs.filter(j=>j.error).length
@@ -29,21 +45,13 @@ function progress(){
  jobs.forEach((j,i)=>{
   const b=$('nav').children[i],state=label(j),a=j.live?.a||j.work?.a||j.input
   b.title=[a.id,a.name].filter(Boolean).join(' · ')||'Новая квартира'
-  if(state!=='Готово')b.title+=' · '+state
+  b.title+=' · '+state
   b.setAttribute('aria-label',b.title)
   b.querySelector('span').textContent=j.endpoint?'Проект':a.id||'Проект'
   b.querySelector('small').textContent=a.name||''
   b.setAttribute('aria-busy',!!j.phase||(!j.work&&!j.error))
-  if(j===active){
-   const trigger=$('#apartments summary')
-   trigger.querySelector('span').textContent=a.id||'Проект'
-   trigger.setAttribute('aria-label','Выбрать квартиру, '+b.title)
-   trigger.classList.toggle('warning',!!j.error||state==='Есть отказ')
-   trigger.setAttribute('aria-busy',b.getAttribute('aria-busy'))
-  }
-  b.classList.toggle('failed',!!j.error);b.classList.toggle('pending',!!j.phase);b.setAttribute('aria-current',j===active)
-  b.classList.toggle('waiting',!j.work&&!j.phase&&!j.error);b.classList.toggle('partial',state==='Есть отказ')
-  if(j.work&&!b.querySelector('svg'))b.insertAdjacentHTML('afterbegin',plan(j.work.a,{},false,true))
+  b.classList.toggle('failed',!!j.error||state==='Есть отказ')
+  b.setAttribute('aria-current',j===active)
  })
  $('#error').innerHTML=active.error?`${esc(active.error)} <button id="retry" ${busy?'disabled':''}>Повторить</button>`:''
  if($('#retry'))$('#retry').onclick=()=>run([active],active.retry)
@@ -51,6 +59,9 @@ function progress(){
 function choose(j){
  $('main').classList.toggle('back',jobs.indexOf(j)<jobs.indexOf(active))
  active=j;selected=drag=null;scale(100);progress();render(true)
+ const nav=$('#apartments'),chip=nav.children[jobs.indexOf(j)]
+ if(chip.offsetLeft<nav.scrollLeft||chip.offsetLeft+chip.offsetWidth>nav.scrollLeft+nav.clientWidth)
+  nav.scrollLeft=chip.offsetLeft-(nav.clientWidth-chip.offsetWidth)/2
 }
 async function run(list,edited){
  const {signal}=controller;busy=true
@@ -123,8 +134,7 @@ function comparison(data){
  const columns=variants.map((v,i)=>{
   const plan=data.result[v],report=data.reports[v]
   const wishes=plan&&!plan.reason?report?.wishes:null
-  const score=wishes?.length?`<small>${wishes.filter(t=>t.met).length} из ${wishes.length}</small>`:''
-  return {title:names[i].replace('планиров','&shy;плани&shy;ров'),score,byId:new Map(wishes?.map(t=>[t.id,t]))}
+  return {title:names[i].replace('планиров','&shy;плани&shy;ров'),byId:new Map(wishes?.map(t=>[t.id,t]))}
  })
  const ids=new Set(columns.flatMap(c=>[...c.byId.keys()]))
  if(!ids.size)return ''
@@ -139,7 +149,7 @@ function comparison(data){
   })
   return `<tr><th scope="row">${esc(title)}</th>${cells.join('')}</tr>`
  })
- return `<table><thead><tr><th scope="col">Пожелания</th>${columns.map(c=>`<th scope="col">${c.title}${c.score}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>`
+ return `<table><thead><tr><th scope="col">Пожелания</th>${columns.map(c=>`<th scope="col">${c.title}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>`
 }
 function assemble(fig,items,old,from,elapsed,reverse){
  if(matchMedia('(prefers-reduced-motion: reduce)').matches)return
@@ -161,25 +171,43 @@ function assemble(fig,items,old,from,elapsed,reverse){
  })
  fig.querySelectorAll('.new,.diff').forEach(el=>play(el,[{opacity:.12,strokeWidth:5},{opacity:1,strokeWidth:18,offset:.46},{opacity:1,strokeWidth:11}],1190+items.length*48,580))
 }
+function outcome(p,r,i,failed,total){
+ if(p?.reason)return 'Нет решения'
+ if(!r)return failed?'Нет проверки':''
+ if(!r.valid)return `Нарушений: ${r.violations.length}`
+ const parts=[]
+ if(r.wishes.length)parts.push(`${i?'':'пожелания '}${r.wishes.filter(w=>w.met).length} из ${r.wishes.length}`)
+ if(i)parts.push(`убрать ${p.remove?.length||0}`,`поставить ${p.add?.length||0}`)
+ if(p.items.length<total)parts.push(`мебель ${p.items.length} из ${total}`)
+ return parts.join(' · ')
+}
 function render(enter=false){
  const focus=document.activeElement.closest('.item')
  const focusKey=focus&&[focus.closest('article').dataset.v,focus.dataset.i]
- const data=current(),a=data?.a
+ const data=current(),a=data?.a,three=document.body.dataset.mode==='3d'
  $('h1').textContent=a?.name||active.input.name||active.input.id||(active.endpoint==='interpret'?'Распознаём план…':'Строим квартиру…')
  if(!a){$('main').innerHTML=active.error?'План недоступен':'<div class="loading" role="status" aria-label="Расчёт плана" aria-busy="true"></div>';$('#reports').replaceChildren();$('#area').textContent='';tools();return}
  const area=Math.abs(a.outline.reduce((sum,[x,y],j)=>{const [u,v]=a.outline[(j+1)%a.outline.length];return sum+x*v-y*u},0))/20000
  $('#area').textContent=`${active.endpoint||jobs.length>1?'':a.id+' · '}${area.toLocaleString('ru-RU')} м²${active.dirty?' · Черновик':''}`
  if(enter||!$('article')){
-  $('main').innerHTML=variants.map((v,i)=>`<article data-v="${v}"><h2>${names[i]}<span></span></h2><figure></figure><div class="summary"></div></article>`).join('')
+  $('main').innerHTML=variants.map((v,i)=>`<article data-v="${v}"><h2><b>${names[i]}</b><span></span></h2><figure>${three?'<div class="view-stage"></div><div class="view-status" role="status"></div>':''}</figure><div class="summary"></div></article>`).join('')
  }
  variants.forEach((v,i)=>{
   const el=$(`article[data-v=${v}]`),fig=el.querySelector('figure'),p=data.result[v],r=data.reports[v],bad=r?.violations.flatMap(t=>t.items)||[]
-  const status=el.querySelector('h2 span');status.textContent=p?.reason?'Нет решения':!r?data.fail?.[v]?'Нет проверки':'':!r.valid?`Нарушений: ${r.violations.length}`:p.items.length<a.furniture.length?`Мебель ${p.items.length}/${a.furniture.length}`:''
+  const status=el.querySelector('h2 span')
+  status.textContent=outcome(p,r,i,data.fail?.[v],a.furniture.length)
   status.setAttribute('aria-busy',!r&&!p?.reason&&!data.fail?.[v])
   status.classList.toggle('warning',!!p?.reason||r?.valid===false||!!data.fail?.[v])
   const firstIssue=r?.violations[0]
   const detail=firstIssue&&[...firstIssue.items.map(id=>describe(a,id)),firstIssue.message].join(' · ')
-  const summary=el.querySelector('.summary');summary.textContent=p?.reason||detail||(!p?'':i?`Демонтаж: ${p.remove?.length||0} · Монтаж: ${p.add?.length||0}`:'');summary.classList.toggle('warning',!!p?.reason||r?.valid===false)
+  const summary=el.querySelector('.summary')
+  summary.textContent=p?.reason||detail||''
+  summary.classList.toggle('warning',!!summary.textContent)
+  if(three){
+   fig.hidden=!!p?.reason
+   fig.classList.toggle('loading',!!active.live&&!p?.reason)
+   return
+  }
   const positions=f=>new Map([...f.querySelectorAll('.item')].map(node=>[node.dataset.id,node.getAttribute('transform')]))
   const first=!fig.firstChild,old=positions(fig)
   if(!drag||drag.v!==v){
@@ -213,9 +241,10 @@ function clearSelection(){selected=null;$('.chosen')?.classList.remove('chosen')
 function tools(){
  $('#rotate').hidden=!selected
  const it=selected&&active.work.result[selected.v].items[selected.i]
- $('#hint').textContent=it?`${describe(active.work.a,it.id)} · ${it.x}, ${it.y} см · ${it.angle}°`:''
+ $('#rotate').title=it?`${describe(active.work.a,it.id)} · ${it.x}, ${it.y} см · ${it.angle}°`:''
  phone.update(active,it)
  if(drag)return
+ view.sync(phone.variant(),selected)
  command.update(active)
  const data=current()
  for(const input of document.querySelectorAll('.wall-color input')){
@@ -228,7 +257,7 @@ function tools(){
 async function check(v){
  const j=active,data=j.work
  data.checks??={};data.fail??={};data.checks[v]?.abort();const req=data.checks[v]=new AbortController()
- data.fail[v]='';data.reports[v]=null;j.dirty=true;progress();render()
+ data.fail[v]='';data.reports[v]=null;j.dirty=true;view.reload(v);progress();render()
  try{const r=await validate(data.a,v,data.result[v],req.signal);if(!req.signal.aborted)data.reports[v]=r}
  catch(e){if(!req.signal.aborted)data.fail[v]=message(e)}
  if(!req.signal.aborted&&active===j&&current()===data){render();view.report(v)}
@@ -284,13 +313,13 @@ function applyFinish(hex,model){
   finishes[id].product=model
   data.a.furniture.find(f=>f.id===id).size=[...model.size]
   for(const v of variants)if(data.result[v].items)check(v)
-  view.reload()
  }else{
   view.setColor(id,hex);active.dirty=true;progress();render()
  }
 }
 const view=setupView(()=>active?.live?null:active?.work,{
  variant:()=>selected?.v||phone.variant(),
+ selectedId:()=>selected&&active.work.result[selected.v].items[selected.i].id,
  onSelect(v,id){
   const i=active?.work?.result[v]?.items?.findIndex(it=>it.id===id)??-1
   selected=i<0?null:{v,i};tools()
@@ -334,7 +363,7 @@ const newProject=document.createElement('button')
 newProject.id='new-project'
 newProject.textContent='Новый проект'
 newProject.onclick=()=>home.show()
-$('#apartments').before(newProject)
+$('header').append(newProject)
 
 const menus=document.querySelectorAll('details.dropdown')
 function closeMenu(menu){
@@ -353,6 +382,6 @@ document.addEventListener('click',e=>{
  for(const menu of menus){
   if(!menu.open)continue
   if(!menu.contains(e.target))menu.open=false
-  else if(e.target.closest('nav button,#edit,#plans button'))closeMenu(menu)
+  else if(e.target.closest('#edit,#reset'))closeMenu(menu)
  }
 },true)

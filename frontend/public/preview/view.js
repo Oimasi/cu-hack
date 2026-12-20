@@ -6,15 +6,16 @@ document.head.append(css)
 export function setupView(getData,actions){
  const open=document.createElement('button')
  open.id='view3d'
- open.className='primary'
+ open.title='Во весь экран'
+ open.setAttribute('aria-label',open.title)
  open.setAttribute('aria-haspopup','dialog')
- open.innerHTML=`<svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M12 2 22 7v10l-10 5-10-5V7zM2 7l10 5 10-5M12 12v10"/></svg>3D`
- document.querySelector('section').append(open)
+ open.innerHTML=`<svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></svg>`
+ document.querySelector('#replay').after(open)
  const dialog=document.createElement('dialog')
  dialog.id='apartment3d'
  dialog.setAttribute('aria-label','Квартира в 3D')
  dialog.innerHTML=`<div class="view-head">
-  <button class="view-back" autofocus><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H4m7-7-7 7 7 7"/></svg>К плану 2D</button>
+  <button class="view-back" autofocus><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H4m7-7-7 7 7 7"/></svg>К сравнению</button>
   <div class="view-options" role="group" aria-label="Вариант планировки"><button value="base">Без ремонта</button><button value="remodel">С ремонтом</button></div>
   <span class="view-name"></span></div>
   <div class="view-stage"></div><div class="view-status" role="status"></div>`
@@ -22,31 +23,79 @@ export function setupView(getData,actions){
  const stage=dialog.querySelector('.view-stage'),status=dialog.querySelector('.view-status')
  const options=dialog.querySelectorAll('.view-options button')
  const reduced=matchMedia('(prefers-reduced-motion: reduce)')
- let variant='base',cleanup,revision=0,closing=false
- let pending,selected
- function dispose(){
-  pending?.abort();pending=null
-  cleanup?.();cleanup=null;stage.replaceChildren()
- }
- async function move(id,x,y){
-  const it=getData().result[variant].items.find(item=>item.id===id)
-  if(!it)return
-  if(pending){cleanup?.setPosition?.(id,it.x,it.y);return}
-  const request=pending=new AbortController()
-  status.textContent='Проверяем положение…'
-  const issue=await actions.onMove(variant,id,x,y,request.signal)
-  if(request.signal.aborted)return
-  pending=null
-  cleanup?.setPosition?.(id,it.x,it.y)
-  status.textContent=issue?`Вернули предмет на место. ${issue}`:''
- }
+ let variant='base',fullscreen,closing=false
+ const inline=new Map()
  const available=(data,v)=>Array.isArray(data?.result[v]?.items)&&!data.result[v].reason
- function report(v){
-  if(!dialog.open||v!==variant||pending)return
-  const data=getData()
-  status.textContent=data?.fail?.[v]||data?.reports[v]?.violations[0]?.message||''
+
+ // Each mounted plan owns its WebGL resources and its in-flight drag check.
+ function scene(stage,status,data,v,id){
+  const plan=data.result[v]
+  let cleanup,pending,disposed=false,selected=id
+  function dispose(){
+   disposed=true
+   pending?.abort()
+   cleanup?.()
+   stage.replaceChildren()
+   status.textContent=''
+  }
+  async function move(id,x,y){
+   const it=plan.items.find(item=>item.id===id)
+   if(!it)return
+   if(pending){cleanup.setPosition(id,it.x,it.y);return}
+   const request=pending=new AbortController()
+   status.textContent='Проверяем положение…'
+   const issue=await actions.onMove(v,id,x,y,request.signal)
+   if(request.signal.aborted)return
+   pending=null
+   cleanup.setPosition(id,it.x,it.y)
+   status.textContent=issue?`Вернули предмет на место. ${issue}`:''
+  }
+  function report(){
+   if(dialog.open&&stage.parentNode===dialog&&!pending)
+    status.textContent=data.fail?.[v]||data.reports[v]?.violations[0]?.message||''
+  }
+  async function mount(){
+   try{
+    const {mount3D}=await import('./three/index.js')
+    if(disposed)return
+    cleanup=mount3D(stage,data.a,plan,{
+     appearances:data.appearances??=Object.create(null),wallColor:data.wallColor,
+     onSelect(id){selected=id;actions.onSelect(v,id)},
+     onMove:move
+    })
+    if(selected!=null)cleanup.select(selected)
+    report()
+   }catch(error){
+    if(disposed)return
+    console.error(error)
+    stage.replaceChildren()
+    status.textContent='Не удалось открыть 3D. Переключитесь на чертёж.'
+   }
+  }
+  mount()
+  return {stage,plan,dispose,report,
+   select(id){selected=id;cleanup?.select(id)},
+   setColor:(id,hex)=>cleanup?.setColor(id,hex),
+   setWallColor:hex=>cleanup?.setWallColor(hex)}
  }
 
+ function sync(single,selection){
+  const data=getData()
+  for(const v of ['base','remodel']){
+   const stage=document.querySelector(`article[data-v="${v}"] .view-stage`)
+   const visible=stage&&(!single||single===v)&&available(data,v)&&!dialog.open
+   const previous=inline.get(v)
+   if(previous&&(!visible||previous.stage!==stage||previous.plan!==data.result[v])){
+    previous.dispose()
+    inline.delete(v)
+   }
+   if(!visible)continue
+   const id=selection?.v===v?data.result[v].items[selection.i]?.id:null
+   if(!inline.has(v))inline.set(v,scene(stage,stage.nextElementSibling,data,v,id))
+   else inline.get(v).select(id)
+   stage.closest('article').classList.toggle('has-selection',id!=null)
+  }
+ }
  function refresh(){
   const data=getData()
   for(const button of options)button.disabled=!available(data,button.value)
@@ -71,19 +120,17 @@ export function setupView(getData,actions){
  async function close(){
   if(closing)return
   closing=true
-  revision++
   await transition(true)
   dialog.close()
   dialog.getAnimations().forEach(animation=>animation.cancel())
-  dispose()
+  fullscreen?.dispose();fullscreen=null
   actions.onBack(variant)
   closing=false
  }
- async function show(v,id=null){
+ function show(v,id=null){
   const data=getData()
   if(closing||!available(data,v))return
-  dispose();variant=v;selected=id
-  const current=++revision
+  fullscreen?.dispose();variant=v
   for(const button of options)button.setAttribute('aria-pressed',button.value===v)
   if(!dialog.open){
    dialog.querySelector('.view-name').textContent=data.a.name
@@ -92,26 +139,11 @@ export function setupView(getData,actions){
   }
   status.textContent='Открываем 3D…'
   actions.onSelect(v,id)
-  try{
-   const {mount3D}=await import('./three/index.js')
-   if(current!==revision)return
-   cleanup=mount3D(stage,data.a,data.result[v],{
-    appearances:data.appearances??=Object.create(null),wallColor:data.wallColor,
-    onSelect(id){if(current===revision){selected=id;actions.onSelect(v,id)}},
-    onMove:move
-   })
-   if(selected!=null)cleanup.select?.(selected)
-   report(v)
-  }catch(error){
-   if(current!==revision)return
-   console.error(error)
-   stage.replaceChildren()
-   status.textContent='Не удалось открыть 3D. Выберите вариант ещё раз или вернитесь к плану 2D.'
-  }
+  fullscreen=scene(stage,status,data,v,id)
  }
  open.onclick=()=>{
   const v=actions.variant()||variant
-  show(available(getData(),v)?v:options[0].disabled?'remodel':'base',document.querySelector('.item.chosen')?.dataset.id)
+  show(available(getData(),v)?v:options[0].disabled?'remodel':'base',actions.selectedId())
  }
  for(const button of options)button.onclick=()=>{
   if(button.value!==variant||status.textContent)show(button.value)
@@ -119,9 +151,13 @@ export function setupView(getData,actions){
  dialog.querySelector('.view-back').onclick=close
  dialog.oncancel=e=>{e.preventDefault();close()}
  refresh()
- return {refresh,report,container:()=>dialog.open?dialog:document.body,
-  select(id){selected=id;cleanup?.select?.(id)},
-  reload(){if(dialog.open)show(variant,selected)},
-  setColor:(id,hex)=>cleanup?.setColor?.(id,hex),
-  setWallColor:hex=>cleanup?.setWallColor?.(hex)}
+ return {refresh,sync,container:()=>dialog.open?dialog:document.body,
+  report(v){if(v===variant)fullscreen?.report()},
+  select(id){fullscreen?.select(id)},
+  reload(v){
+   inline.get(v)?.dispose();inline.delete(v)
+   if(dialog.open&&variant===v)show(v,actions.selectedId())
+  },
+  setColor(id,hex){fullscreen?.setColor(id,hex);inline.forEach(view=>view.setColor(id,hex))},
+  setWallColor(hex){fullscreen?.setWallColor(hex);inline.forEach(view=>view.setWallColor(hex))}}
 }
