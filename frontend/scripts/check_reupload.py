@@ -1,5 +1,5 @@
 from pathlib import Path
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 import sys
 
 with sync_playwright() as pw:
@@ -10,6 +10,16 @@ with sync_playwright() as pw:
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.goto(sys.argv[1])
     data = Path(__file__).resolve().parents[2] / "docs/Metrazh_Start_Data"
+    # Hold the first real request while measuring the loading state.
+    pending = []
+    page.route("**/api/solve/stream", lambda route: pending.append(route), times=1)
+    page.evaluate("""() => {
+      window.stages = []
+      new MutationObserver(() => {
+        const label = document.querySelector('main [role=status]')?.textContent
+        if (label && label !== window.stages.at(-1)) window.stages.push(label)
+      }).observe(document.querySelector('main'), {subtree:true, childList:true})
+    }""")
     with page.expect_file_chooser() as picker:
         page.click("#upload")
     picker.value.set_files(data / "batch.json")
@@ -27,8 +37,12 @@ with sync_playwright() as pw:
         return source.bounding_box()
 
     bounds = check_label(True)
+    pending[0].continue_()
     page.locator("#save:enabled").wait_for(state="attached", timeout=60000)
     assert check_label(False) == bounds
+    stages = page.evaluate("window.stages")
+    print("Stages:", len(stages))
+    assert len(stages) >= 2
     for attempt in range(3):
         with page.expect_file_chooser() as picker:
             if attempt == 2:
@@ -58,7 +72,8 @@ with sync_playwright() as pw:
     for event in ("drop","paste"):
         with page.expect_request("**/api/solve/stream"):
             transfer(event,event+".json",(data/"demo.json").read_text("utf-8-sig"))
-        assert page.locator("nav button").count() == plans
+        plans += 1
+        expect(page.locator("nav button")).to_have_count(plans)
     page.locator("#save:enabled").wait_for(state="attached",timeout=60000)
     assert not errors, errors
     page.set_viewport_size({"width":1460,"height":920})

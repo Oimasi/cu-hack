@@ -80,16 +80,25 @@ header:has(.stages:not([hidden])) #apartments[hidden]+.view-controls{margin-left
 #cart .cart-bottom button,#cart [value=edit],#estimate [data-review]{width:100%;margin-top:12px;min-height:46px;white-space:normal}
 #cart [role=status]{background:#e5f3ed;color:var(--accent);border-radius:12px;padding:14px;margin:0}
 header:has(.stages:not([hidden])){position:relative}
-header .stages{position:absolute;left:50%;transform:translateX(-50%)}
-@media(min-width:1001px) and (max-width:1199px){
- header:has(.stages:not([hidden])) #apartments{margin-left:0}
- header:has(.stages:not([hidden])) .view-controls{margin-left:auto}
+header .stages{flex:none;margin-left:auto}
+header:has(.stages:not([hidden])) strong{flex:none;white-space:nowrap}
+header:has(.stages:not([hidden])) #progress{flex:none;max-width:215px}
+header:has(.stages:not([hidden])) #apartments{min-width:0;flex:0 1 auto}
+header #apartments summary span{min-width:0}
+header #apartments summary svg{flex:none}
+@media(min-width:1161px){
+ header:has(.stages:not([hidden])){flex-wrap:nowrap}
+ header:has(.stages:not([hidden])) .view-controls{flex:none}
 }
-@media(max-width:1000px){
+@media(max-width:1160px){
  header:has(.stages:not([hidden])){flex-wrap:wrap;gap:6px;align-content:flex-start}
  header:has(.stages:not([hidden])) .view-controls{flex:1 0 100%;justify-content:center}
- header .stages{top:12px}
  header:has(.stages:not([hidden])) strong{min-height:44px}
+ header:has(.stages:not([hidden])) #apartments{flex:1 1 0;max-width:22vw}
+}
+@media(min-width:641px) and (max-width:800px){
+ header:has(.stages:not([hidden])) strong{font-size:0;gap:0}
+ header:has(.stages:not([hidden])) #progress{max-width:155px}
 }
 @media(max-width:720px){
  .checkout{flex:1;margin:0;padding:0 12px;border:0;border-radius:0}
@@ -97,14 +106,15 @@ header .stages{position:absolute;left:50%;transform:translateX(-50%)}
  #cart .cart-tabs button{padding:10px 3px}
 }
 @media(max-width:640px){
- header .stages{top:7px}
  .checkout-header{min-height:55px}
  header:has(.stages:not([hidden])) .view-controls{justify-content:flex-start}
 }
 @media(max-width:460px){
- header:has(.stages:not([hidden])) strong{font-size:0;gap:0}
  .stages:not([hidden]){grid-template-columns:38px 108px 38px;font-size:14px}
  .stages button{width:38px;height:38px}
+}
+@media(max-width:530px){
+ header:has(.stages:not([hidden])) strong{font-size:0;gap:0}
 }
 @media(max-width:370px){
  header:has(.stages:not([hidden])) .view-controls{gap:2px}

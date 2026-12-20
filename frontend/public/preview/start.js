@@ -56,7 +56,7 @@ async function photoSheet(photos){
  return shrink(blob)
 }
 
-export function mountStart({onFile,onDemo,onCreate}){
+export function mountStart({onFile,onDemo,onCreate,onReady,onPersonal,hasPersonal}){
  const host=document.createElement('div'), root=host.attachShadow({mode:'open'})
  const $=selector=>root.querySelector(selector), all=selector=>[...root.querySelectorAll(selector)]
  const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition
@@ -101,6 +101,7 @@ export function mountStart({onFile,onDemo,onCreate}){
     </form>
     <div class="actions"><button id="upload">${icon('upload')}Загрузить</button><button id="demo">Примеры ${icon('arrow')}</button></div>
     <form id="custom-item"></form>
+    <div class="actions" id="saved-plans" hidden><button id="personal">Загруженные планы</button></div>
     <div class="business"><small>Для бизнеса</small><button>Ресторан</button><button>Шоурум</button></div>
     <input id="json" type="file" accept=".json,application/json" hidden>
    </div>
@@ -324,15 +325,15 @@ export function mountStart({onFile,onDemo,onCreate}){
   e.preventDefault()
   importFiles(files)
  }
- prompt.ondragover=e=>{
+ dialog.ondragover=e=>{
   if(!e.dataTransfer.types.includes('Files'))return
   e.preventDefault()
   prompt.classList.add('dragging')
  }
- prompt.ondragleave=e=>{
-  if(!prompt.contains(e.relatedTarget))prompt.classList.remove('dragging')
+ dialog.ondragleave=e=>{
+  if(!dialog.contains(e.relatedTarget))prompt.classList.remove('dragging')
  }
- prompt.ondrop=e=>{
+ dialog.ondrop=e=>{
   prompt.classList.remove('dragging')
   if(!e.dataTransfer.files.length)return
   e.preventDefault()
@@ -430,6 +431,7 @@ export function mountStart({onFile,onDemo,onCreate}){
  $('#upload').onclick=()=>$('#json').click()
  $('#json').onchange=e=>{const file=e.target.files[0];e.target.value='';if(file)run(()=>onFile(file))}
  $('#demo').onclick=()=>run(onDemo)
+ $('#personal').onclick=()=>run(onPersonal)
  all('.business button').forEach((button,index)=>button.onclick=async()=>{
   try{
    const {commercial}=await import('./commercial.js')
@@ -451,13 +453,14 @@ export function mountStart({onFile,onDemo,onCreate}){
   }else run(()=>onCreate('generate',{furniture:choices()}))
  }
  dialog.oncancel=e=>{e.preventDefault();if(!studio.hidden)closeStudio()}
- function show(){if(!dialog.open){dialog.showModal();dialog.scrollTop=0}}
+ function show(){$('#saved-plans').hidden=!hasPersonal?.();if(!dialog.open){dialog.showModal();dialog.scrollTop=0}}
  function hide(){speech?.abort();dialog.close()}
  const stylesheet=$('link')
  function openStart(){
   document.body.hidden=false
   show()
   if(sample&&result?.base.items)draw()
+  queueMicrotask(()=>onReady?.())
  }
  if(stylesheet.sheet)openStart()
  else stylesheet.onload=stylesheet.onerror=openStart

@@ -33,7 +33,7 @@ with sync_playwright() as pw:
         expect(page.locator("#save")).to_be_enabled(timeout=60000)
         logo = page.locator("header strong")
         dialog = page.locator("#leave")
-        session = page.evaluate("localStorage.getItem('metrazh.session')")
+        session = page.evaluate("sessionStorage.getItem('metrazh.session')")
         assert session
         logo.click()
         dialog.locator("h2").click()
@@ -44,7 +44,7 @@ with sync_playwright() as pw:
         logo.press("Enter")
         dialog.locator('[value="stay"]').click()
         expect(dialog).to_be_hidden()
-        assert page.evaluate("localStorage.getItem('metrazh.session')") == session
+        assert page.evaluate("sessionStorage.getItem('metrazh.session')") == session
         expect(page.locator("#save")).to_be_enabled()
         print(action, page.locator("#progress").inner_text())
         page.close()

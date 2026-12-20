@@ -1,3 +1,4 @@
+import {readUploads,saveUploads,addUploads,samePlan} from './uploads.js'
 import {plan,esc} from './plans.js'
 import {draft,phase} from './loading.js'
 import {solve,validate} from './api.js'
@@ -43,12 +44,18 @@ $('#mode').onclick=e=>{
 function progress(){
  view.refresh()
  const ready=jobs.filter(j=>j.original).length,errors=jobs.filter(j=>j.error).length
- const source=jobs[0]?.source
+ const source=active?.source||(group==='examples'?'Примеры':'')
  const status=$('#progress')
  if(sourceButton.textContent!==(source||'')){
   sourceButton.textContent=source||''
   status.replaceChildren(...(source?[sourceButton]:[]))
  }
+ if(active?.source){
+  const count=active.fileCount??uploads.filter(j=>j.source===source).length
+  const label=' · Квартир в файле: '+count
+  if(fileCount.textContent!==label)fileCount.textContent=label
+  if(!fileCount.isConnected)sourceButton.after(fileCount)
+ }else fileCount.remove()
  status.classList.toggle('calculating',busy)
  if(errors){
   errorCount.textContent=(source?' · ':'')+'Ошибок: '+errors
@@ -66,11 +73,11 @@ function progress(){
   if(state!=='Готово')b.title+=' · '+state
   b.setAttribute('aria-label',b.title)
   b.querySelector('span').textContent=j.endpoint?'Проект':a.id||'Проект'
-  b.querySelector('small').textContent=a.name||''
+  b.querySelector('small').textContent=[a.name,j.source].filter(Boolean).join(' · ')
   b.setAttribute('aria-busy',!!j.phase||(!j.work&&!j.error))
   if(j===active){
    const trigger=$('#apartments summary')
-   trigger.querySelector('span').textContent=a.id||'Проект'
+   trigger.querySelector('span').textContent=j.source?(a.name||j.source):a.id||'Проект'
    trigger.setAttribute('aria-label','Выбрать квартиру, '+b.title)
    trigger.classList.toggle('warning',!!j.error||state==='Есть отказ')
    trigger.setAttribute('aria-busy',b.getAttribute('aria-busy'))
@@ -87,7 +94,7 @@ function progress(){
 }
 function choose(j){
  $('main').classList.toggle('back',jobs.indexOf(j)<jobs.indexOf(active))
- active=j;selected=drag=null;scale(100);progress();render(true)
+ active=j;remember();selected=drag=null;scale(100);progress();render(true)
 }
 async function run(list,edited){
  const {signal}=controller;busy=true
@@ -123,43 +130,83 @@ async function run(list,edited){
  }
  busy=false;progress()
 }
-async function start(file,endpoint,body){
+// Uploaded apartments have one owner. Examples are a filtered view plus the built-ins.
+const uploads=readUploads()
+let examples=[],group
+function plans(key){
+ return key==='examples'?[...examples,...uploads.filter(j=>j.inExamples)]:uploads.slice()
+}
+function remember(){
  try{
+  if(!group){sessionStorage.removeItem('metrazh.session');return}
+  sessionStorage.setItem('metrazh.session',JSON.stringify({group,index:jobs.indexOf(active)}))
+ }catch{$('#notice').textContent='Не удалось запомнить выбранную квартиру.'}
+}
+function openPersonal(){
+ if(!uploads.length)return
+ display(plans('personal'),'personal',uploads.includes(active)?active:uploads[0])
+}
+function display(list,key,first){
+ home.hide()
+ controller?.abort();controller=new AbortController();busy=false
+ $('#notice').textContent=''
+ for(const j of jobs){j.live=null;j.phase=''}
+ jobs=list;group=key
+ $('#apartments').hidden=false
+ $('nav').replaceChildren(...jobs.map(j=>{
+  const b=document.createElement('button');b.innerHTML='<span></span><small></small>';b.onclick=()=>choose(j);return b
+ }))
+ choose(first)
+ const pending=[first,...jobs.filter(j=>j!==first)].filter(j=>!j.work&&!j.error)
+ if(pending.length)run(pending)
+}
+async function restore(){
+ if(location.hash.startsWith('#plan='))return
+ let last
+ try{last=JSON.parse(sessionStorage.getItem('metrazh.session'))}catch{}
+ if(!['personal','examples'].includes(last?.group))return
+ if(last.group==='examples')return start(null,null,null,'examples',last.index).catch(()=>home.show())
+ if(uploads.length)display(plans('personal'),'personal',uploads[last.index]||uploads[0])
+}
+async function start(file,endpoint,body,key='personal',index=1){
+ try{
+  if(endpoint){const job={input:body,endpoint};return display([job],null,job)}
+  if(!file)key='examples'
+  if(!file&&examples.length)return display(plans(key),key,examples[1]||examples[0])
   if(file?.size>5000000)throw Error('Файл больше 5 МБ')
-   const batch=endpoint?{version:1,unit:'cm',grid:10,apartments:[body]}:file?JSON.parse((await file.text()).replace(/^\uFEFF/,'')):await (await fetch('/docs/Metrazh_Start_Data/batch.json',{signal:AbortSignal.timeout(8000)})).json()
+   const batch=file?JSON.parse((await file.text()).replace(/^\uFEFF/,'')):await (await fetch('/docs/Metrazh_Start_Data/batch.json',{signal:AbortSignal.timeout(8000)})).json()
   const a=batch.apartments
-   if(!endpoint&&(batch.version!==1||batch.unit!=='cm'||batch.grid!==10||!Array.isArray(a)||!a.length||a.length>10||a.some(x=>typeof x?.id!=='string'||!x.id.trim())||new Set(a.map(x=>x.id)).size!==a.length))throw Error('Нужен batch.json версии 1: от 1 до 10 квартир с разными ID, сетка 10 см.')
-  try{
-   if(endpoint)localStorage.removeItem('metrazh.session')
-   else localStorage.setItem('metrazh.session',JSON.stringify(batch))
-  }catch{}
-  begin(a.map(input=>({input,endpoint,source:file?.name||''})))
-  choose(jobs[file?0:Math.min(1,jobs.length-1)]);await run(jobs)
+   if(batch.version!==1||batch.unit!=='cm'||batch.grid!==10||!Array.isArray(a)||!a.length||a.length>10||a.some(x=>typeof x?.id!=='string'||!x.id.trim())||new Set(a.map(x=>x.id)).size!==a.length)throw Error('Нужен batch.json версии 1: от 1 до 10 квартир с разными ID, сетка 10 см.')
+  const source=file?.name||''
+  const rows=a.map(input=>({input,source,fileCount:a.length}))
+  if(!file){
+   examples=rows
+   const list=plans(key)
+   return display(list,key,list[index]||list[0])
+  }
+  const replaced=rows.map(j=>uploads.find(old=>samePlan(old,j)))
+  if(replaced.some(old=>old&&unsaved(old))&&!confirm('Заменить планы с несохранёнными правками?'))return
+  addUploads(uploads,rows,key==='examples')
+  display(plans(key),key,rows[0])
+  try{saveUploads(uploads)}catch{$('#notice').textContent='Не удалось сохранить планы в этом браузере.'}
   }catch(e){const msg=e instanceof SyntaxError?'Не удалось прочитать JSON. Проверьте файл.':message(e);$('#notice').textContent=msg;throw Error(msg)}
 }
-function begin(list){
-  home.hide()
-  controller?.abort();controller=new AbortController();$('#notice').textContent=''
-  jobs=list;busy=false
-  $('#apartments').hidden=jobs.length<2
-  $('nav').replaceChildren(...jobs.map(j=>{
-    const b=document.createElement('button');b.innerHTML='<span></span><small></small>';b.onclick=()=>choose(j);return b
-  }))
-}
+const fileCount=document.createElement('span')
+fileCount.className='file-count'
 const sourceButton=document.createElement('button'),errorCount=document.createElement('span')
-sourceButton.title='Загрузить другой JSON'
+sourceButton.title='Добавить JSON в текущий список'
 sourceButton.onclick=()=>$('#open').click()
 $('#open').onclick=()=>$('#file').click()
-function replacePlan(files){
+function addPlan(files){
  if(!files.length)return
  if(files.length!==1||!(/\.json$/i.test(files[0].name)||files[0].type==='application/json')){
   $('#notice').textContent='Выберите один файл планировки в формате JSON.'
   return
  }
  // start показывает ошибку в #notice и оставляет текущую квартиру открытой.
- start(files[0]).catch(()=>{})
+ start(files[0],null,null,group||'personal').catch(()=>{})
 }
-$('#file').onchange=e=>{replacePlan(e.target.files);e.target.value=''}
+$('#file').onchange=e=>{addPlan(e.target.files);e.target.value=''}
 const comparing=()=>active&&!document.querySelector('dialog[open]')
 document.addEventListener('dragover',e=>{
  if(!comparing()||!e.dataTransfer.types.includes('Files'))return
@@ -175,8 +222,8 @@ function receivePlan(e){
  const files=(e.dataTransfer||e.clipboardData)?.files
  if(!comparing()||e.defaultPrevented||!files?.length)return
  e.preventDefault()
- if(drag||jobs.some(j=>j.dirty)&&!confirm('Правки будут потеряны. Продолжить?'))return
- replacePlan(files)
+ if(drag)return
+ addPlan(files)
 }
 document.addEventListener('drop',receivePlan)
 document.addEventListener('paste',receivePlan)
@@ -453,7 +500,10 @@ const command=setupCommand({phone,variants,names,message,
   progress();render()
  }
 })
-const home=mountStart({onFile:file=>start(file),onDemo:()=>start(),onCreate:(endpoint,body)=>start(null,endpoint,body)})
+const home=mountStart({onFile:file=>start(file),onDemo:()=>start(),onReady:restore,
+ hasPersonal:()=>uploads.length>0,
+ onPersonal:openPersonal,
+ onCreate:(endpoint,body)=>start(null,endpoint,body)})
 const newProject=document.createElement('button')
 newProject.id='new-project'
 newProject.textContent='Новый проект'
@@ -465,8 +515,8 @@ setupCollection(()=>active,({title,data,received})=>{
  const savedData=JSON.stringify(data),dirty=!!wallColor||!!Object.keys(appearances).length||JSON.stringify(original)!==JSON.stringify(work)
  original.reports={};work.reports={};work.appearances=appearances;work.wallColor=wallColor
  const job={input:original.a,original,work,title,received,dirty,savedData}
- try{localStorage.removeItem('metrazh.session')}catch{}
- begin([job]);choose(job)
+ try{sessionStorage.removeItem('metrazh.session')}catch{}
+ display([job],null,job)
  if(location.hash.startsWith('#plan='))history.replaceState(null,'',location.pathname+location.search)
  const {signal}=controller
  for(const [state,v] of [[original,'base'],[original,'remodel'],[work,'remodel']]){
@@ -501,12 +551,10 @@ document.addEventListener('click',e=>{
  }
 },true)
 
-// Восстановление после перезагрузки
-try{const saved=localStorage.getItem('metrazh.session');if(saved&&!location.hash.startsWith('#plan='))start(new File([saved],'batch.json',{type:'application/json'})).catch(()=>{localStorage.removeItem('metrazh.session')})}catch{}
 // Клик по названию: спросить, что сделать с текущим проектом
 {
  const dlg=document.createElement('dialog');dlg.id='leave'
- dlg.innerHTML=`<h2>Вернуться на главную?</h2><p>Текущий проект и правки на этой странице пропадут.</p><div><button class="primary" value="stay">Остаться</button><button value="save">Скачать и выйти</button><button value="leave">Просто выйти</button></div>`
+ dlg.innerHTML=`<h2>Вернуться на главную?</h2><p>Загруженные файлы останутся в браузере. Несохранённые правки могут пропасть.</p><div><button class="primary" value="stay">Остаться</button><button value="save">Скачать и выйти</button><button value="leave">Просто выйти</button></div>`
  document.body.append(dlg)
  dlg.onclick=e=>{
   if(e.target===dlg){
@@ -517,7 +565,7 @@ try{const saved=localStorage.getItem('metrazh.session');if(saved&&!location.hash
   const v=e.target.closest('button')?.value;if(!v)return
   dlg.close()
   if(v==='save'&&!$('#save').disabled)downloadJSON()
-  if(v!=='stay'){try{localStorage.removeItem('metrazh.session')}catch{};home.show()}
+  if(v!=='stay'){try{sessionStorage.removeItem('metrazh.session')}catch{};home.show()}
  }
  const logo=document.querySelector('header strong');logo.style.cursor='pointer';logo.tabIndex=0;logo.setAttribute('role','button')
  const ask=()=>{if(jobs?.length)dlg.showModal();else home.show()}
