@@ -546,8 +546,17 @@ def place(apartment: dict, variant: str, changes: dict, deadline: float, validat
                      for key in wish['items']}
     # Prefer a private bedroom over a walk-through room or the entrance hall.
     privacy = [0]
+    closets = set()
+    closet_doors = 0
+    for i, cells in enumerate(floor.rooms, 1):
+        doors = [gate | (gate << shift) for gate, shift in floor.gates if cells & (gate | (gate << shift))]
+        if (changes.get('add') and 'wardrobe' in roles and len(doors) == 1
+                and not cells & (floor.entry | floor.daylight) and cells.bit_count() <= 600):
+            closets.add(i)
+            closet_doors |= doors[0]
     for cells in floor.rooms:
-        doors = sum(bool(cells & (gate | (gate << shift))) for gate, shift in floor.gates)
+        # A door to a private walk-in wardrobe does not make the bedroom a passage.
+        doors = sum(bool(cells & (gate | (gate << shift)) & ~closet_doors) for gate, shift in floor.gates)
         privacy.append(-320 * bool(cells & floor.entry) - 720 * max(0, doors - 1)
                        - 90 * (not cells & floor.daylight) - 45 * (cells.bit_count() < 800))
 
@@ -712,6 +721,12 @@ def place(apartment: dict, variant: str, changes: dict, deadline: float, validat
                     comfort[room] += 20
                 if role == 'wardrobe' and 'wardrobe' in here:
                     comfort[room] -= 55
+                if room in closets and role == 'wardrobe' and not here:
+                    comfort[room] += 500
+                if closets and role == 'bed' and floor.rooms[room-1] & floor.entry:
+                    comfort[room] -= 900
+                if role in ('sofa', 'dining') and room in closets:
+                    comfort[room] -= 700
                 if (role == 'wardrobe' and not apartment['walls'] and floor.rooms[room-1] & floor.entry
                         and not floor.rooms[room-1] & floor.daylight):
                     comfort[room] += 140

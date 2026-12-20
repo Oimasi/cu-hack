@@ -19,12 +19,14 @@ def test_remodel_groups_furniture_and_keeps_bed_clear_of_windows():
     rooms = {i['id']: next(n for n, room in enumerate(floor.rooms)
                            if room & floor.box(i['x']//10, i['y']//10, 1, 1)) for i in plan['items']}
     assert len(rooms) == len(apt['furniture'])
-    for index, cells in enumerate(floor.rooms):
-        if index not in rooms.values():
-            # Only a narrow connecting passage can be left unfurnished.
-            assert list(floor.routes(cells)) and not floor.starts(cells, 12, 12, floor.closed)
+    assert len(set(rooms.values())) == len(floor.rooms)
     assert rooms['T'] == rooms['C']
-    assert rooms['B'] == rooms['W'] != rooms['C'] == rooms['A']
+    assert rooms['B'] != rooms['C'] == rooms['A']
+    dressing = floor.rooms[rooms['W']]
+    assert rooms['W'] not in {rooms['C'], rooms['B']}
+    assert not dressing & (floor.entry | floor.daylight)
+    assert any((g | g << s) & dressing and (g | g << s) & floor.rooms[rooms['B']] for g,s in floor.gates)
+    assert not list(floor.routes(dressing))
     bed = next(i for i in plan['items'] if i['id'] == 'B')
     x, y, angle = bed['x']//10, bed['y']//10, bed['angle']
     w, h = (16, 20) if angle % 180 == 0 else (20, 16)

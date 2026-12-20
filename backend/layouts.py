@@ -153,7 +153,7 @@ def _splits(boundary, walls, openings):
                 yield line
 
 
-def _doors(line, boundary, walls, entry, old_door, hall=False, bed_span=0):
+def _doors(line, boundary, walls, entry, old_door, hall=False, bed_span=0, storage=False):
     axis = int(line[0] == line[2])
     other = 1 - axis
     start, end, fixed = line[axis], line[axis + 2], line[other]
@@ -170,6 +170,9 @@ def _doors(line, boundary, walls, entry, old_door, hall=False, bed_span=0):
         if hall:
             # Offset the door toward a side wall, leaving a door-width return.
             preferred = start + 1.5 * width
+        if storage:
+            # Keep the longest continuous wall for the wardrobe and its working front.
+            preferred = start if entry_at <= (start+end)/2 else end
         if old_door and max(old_door[axis] - start, end - old_door[axis+2]) < bed_span <= hi - start:
             # Free a continuous wall for the bed and its approach on the longer side.
             preferred = start if old_door[axis] - start <= end - old_door[axis+2] else end
@@ -213,6 +216,7 @@ def proposals(apartment: dict) -> Iterator[dict]:
     family = any(w['type'] == 'separate' and beds.issuperset(w['items']) for w in apartment['wishes'])
     candidates = []
     private_splits = []
+    wardrobes = [f['size'] for f in apartment['furniture'] if _role(f) == 'wardrobe']
     # In a studio, try a coat closet and an aisle before the windowed living space.
     hall_depth = 0
     if not walls and len(boundary) == 4 and any(_role(f) == 'bed' for f in apartment['furniture']):
@@ -222,7 +226,7 @@ def proposals(apartment: dict) -> Iterator[dict]:
     def rank(removed, remaining, line=None, old_door=None):
         lines = tuple(w["line"] for w in remaining)
         # A new split away from existing openings has the same neighbours along its length.
-        portals = (entry, *(w['door'] for w in remaining), line) if family and line and not removed else ()
+        portals = (entry, *(w['door'] for w in remaining), line) if (family or wardrobes) and line and not removed else ()
         rooms = _rooms(boundary, lines + ((line,) if line else ()), windows, portals)
         score = _quality(rooms, apartment["furniture"], apartment["wishes"])
         if score is None:
@@ -232,7 +236,14 @@ def proposals(apartment: dict) -> Iterator[dict]:
                 and abs(line[normal]-entry[normal]) == hall_depth)
         if hall:
             score += 10
-        doors = tuple(_doors(line, boundary, lines, entry, old_door, hall, bed_span)) if line else (None,)
+        storage = False
+        if wardrobes and walls and portals and not family:
+            storage = any(not windows_here and links == [len(portals)-1] and
+                          any(min(w, h) == depth+80 and max(w, h) >= width for width, depth in wardrobes)
+                          for w, h, _, windows_here, links in rooms)
+            if storage:
+                score += 6
+        doors = tuple(_doors(line, boundary, lines, entry, old_door, hall, bed_span, storage)) if line else (None,)
         if doors:
             cost = len(removed) + bool(line) - bool(old_door)
             if line:
@@ -240,7 +251,7 @@ def proposals(apartment: dict) -> Iterator[dict]:
                 for a, b, u, v in (entry, *(w['door'] for w in remaining)):
                     gap = max(a-line[2], line[0]-u, b-line[3], line[1]-v)
                     cost += max(0, 30-gap) / 10
-            if portals and cost == 1:
+            if family and portals and cost == 1:
                 # Balance a daylight living area against the smaller of two private bedrooms.
                 bedrooms = [r for r in rooms if r[3] and len(r[4]) == 1 and 0 not in r[4]
                             and min(r[:2]) >= 220 and r[2] >= 80000]

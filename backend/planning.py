@@ -1,10 +1,10 @@
 from copy import deepcopy
-import classroom
 from itertools import combinations
 from math import ceil, sqrt
 from time import monotonic
 from uuid import uuid4
 
+import classroom
 import drawing_fit
 from dense import recover
 from facing import orient
@@ -22,7 +22,7 @@ import table_clearance
 import desk_alignment
 from photo import _together, preserve, seated_groups
 from models import Apartment, Selection
-from solver import place
+from solver import place, _Floor, STEP
 
 
 def generate_apartment(selection: Selection) -> Apartment:
@@ -126,6 +126,10 @@ def best_plan(apt: dict, variant: str, emit=None, *, flexible=False):
             reason = report['violations'][0]['message']
             continue
         quality = scores[0][2] - 25 * len(changes.get('add', []))
+        if len(changes.get('add', [])) > len(changes.get('remove', [])):
+            floor = _Floor(apt, plan)
+            occupied = sum(floor.box((p['x']-floor.x0)//STEP, (p['y']-floor.y0)//STEP, 1, 1) for p in plan['items'])
+            quality -= 2400 * sum(not cells & occupied for cells in floor.rooms)
         score = sum(w['met'] for w in report['wishes']), len(plan['items']), quality, *scores[0][3:]
         if best is None or score > best[0]:
             if emit and best is not None:
