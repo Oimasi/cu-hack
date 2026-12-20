@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref } from 'vue'
-import { shrinkImage } from '../api'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { clarify, shrinkImage, type Answer, type Question } from '../api'
 import demoBatch from '../../../docs/Metrazh_Start_Data/demo.json'
 import demoResults from '../../../docs/Metrazh_Start_Data/demo_results.json'
 import starter from '../../../docs/Metrazh_Start_Data/batch.json'
@@ -13,7 +13,8 @@ import VoiceButton from './VoiceButton.vue'
 const props = defineProps<{ busy: boolean; phase: string; error: string; hasWork: boolean }>()
 const emit = defineEmits<{
   batch: [b: Batch | string, name: string]
-  interpret: [text: string, image?: string]
+  interpret: [text: string, image: string | undefined, answers: Answer[]]
+  clearError: []
   solve: [apt: Apartment]
   generate: [items: { name: string; size: [number, number]; count: number; required: boolean }[]]
   back: []
@@ -44,22 +45,116 @@ function drop(e: DragEvent) {
 const text = ref('Студия 6 на 4,5 метра, вход снизу посередине, два окна сверху. Кровать, письменный стол у окна, шкаф и кресло. Хочу, чтобы стол был отдельно от кровати.')
 const image = ref('')
 const imageName = ref('')
-const imgError = ref('')
-async function pickImage(e: Event) {
-  const f = (e.target as HTMLInputElement).files?.[0]
-  if (!f) return
-  imgError.value = ''
+const wordsError = ref('')
+const shrinking = ref(false)
+const pending = ref<AbortController>()
+const locked = computed(() => props.busy || shrinking.value || !!pending.value)
+const steps = ref<(Question & { answer: string; custom: string })[]>([])
+const index = ref(-1)
+const current = computed(() => steps.value[index.value])
+const heading = ref<HTMLElement>()
+const description = ref<HTMLTextAreaElement>()
+const unknownAnswer = 'Не знаю, выбери сама'
+
+function clearError() {
+  wordsError.value = ''
+  if (props.error) emit('clearError')
+}
+
+watch([text, image], () => {
+  steps.value = []
+  index.value = -1
+  clearError()
+})
+watch(index, () => {
+  if (mode.value === 'words') (heading.value ?? description.value)?.focus()
+}, { flush: 'post' })
+watch(mode, () => {
+  pending.value?.abort()
+  clearError()
+})
+
+async function setImage(f: File) {
+  if (locked.value) return
+  clearError()
+  shrinking.value = true
   try {
     image.value = await shrinkImage(f)
     imageName.value = f.name
   } catch {
-    imgError.value = 'Не удалось прочитать картинку. Подойдут JPEG, PNG или WebP.'
+    wordsError.value = 'Не удалось прочитать картинку. Подойдут JPEG, PNG или WebP.'
+  } finally {
+    shrinking.value = false
   }
 }
-function sendWords() {
-  if (!text.value.trim() && !image.value) return
-  emit('interpret', text.value.slice(0, 4000), image.value || undefined)
+function pickImage(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (file) setImage(file)
+  input.value = ''
 }
+function pasteImage(e: ClipboardEvent) {
+  if (mode.value !== 'words' || locked.value || !e.clipboardData) return
+  const file = Array.from(e.clipboardData.files).find(f => f.type.startsWith('image/'))
+  if (!file) return
+  e.preventDefault()
+  setImage(file)
+}
+
+function build() {
+  const answers = steps.value.map(({ id, question, answer }) => ({ id, question, answer }))
+  emit('interpret', text.value.slice(0, 4000), image.value || undefined, answers)
+}
+async function sendWords() {
+  if (locked.value || (!text.value.trim() && !image.value)) return
+  clearError()
+  if (steps.value.length) {
+    index.value = 0
+    return
+  }
+  const request = new AbortController()
+  pending.value = request
+  try {
+    const questions = await clarify(text.value.slice(0, 4000), image.value || undefined, request.signal)
+    if (request.signal.aborted) return
+    if (!questions.length) return build()
+    steps.value = questions.map(q => ({ ...q, answer: '', custom: '' }))
+    index.value = 0
+  } catch (e) {
+    if (!request.signal.aborted) wordsError.value = (e as Error).message
+  } finally {
+    pending.value = undefined
+  }
+}
+function choose(option?: string) {
+  const step = current.value
+  if (!step || locked.value) return
+  const answer = option ?? step.custom.trim()
+  if (!answer) return
+  clearError()
+  step.answer = answer
+  if (option) step.custom = ''
+  if (index.value + 1 < steps.value.length) index.value++
+  else build()
+}
+function back() {
+  clearError()
+  index.value--
+}
+function escape(e: KeyboardEvent) {
+  if (e.key !== 'Escape' || e.isComposing || mode.value !== 'words') return
+  if (pending.value) pending.value.abort()
+  else if (current.value && !locked.value) back()
+}
+onMounted(() => {
+  window.addEventListener('paste', pasteImage)
+  window.addEventListener('keydown', escape)
+})
+onBeforeUnmount(() => {
+  pending.value?.abort()
+  window.removeEventListener('paste', pasteImage)
+  window.removeEventListener('keydown', escape)
+})
 </script>
 
 <template>
@@ -101,8 +196,11 @@ function sendWords() {
         </div>
       </div>
 
-      <p v-if="props.error" class="error" role="alert">{{ props.error }}</p>
+      <p v-if="props.error || (mode === 'words' && wordsError)" class="error" role="alert">{{ props.error || wordsError }}</p>
       <p v-if="props.busy" class="busy" role="status"><span class="spinner" />{{ props.phase || 'Строим квартиру' }}</p>
+      <p v-else-if="mode === 'words' && (pending || shrinking)" class="busy" role="status">
+        <span class="spinner" />{{ pending ? 'Уточняем детали' : 'Уменьшаем фото' }}
+      </p>
 
       <div v-if="mode === 'file'" class="panel file">
         <label class="drop" :class="{ drag }" @dragover.prevent="drag = true" @dragleave="drag = false" @drop.prevent="drop">
@@ -117,24 +215,46 @@ function sendWords() {
         </div>
       </div>
 
+      <form v-else-if="mode === 'words' && current" :key="current.id" class="panel words question"
+            aria-labelledby="question-title" @submit.prevent="choose()">
+        <div class="question-head">
+          <button type="button" class="btn btn--small btn--quiet" :disabled="locked" @click="back">Назад</button>
+          <span class="chip chip--live">{{ index + 1 }} из {{ steps.length }}</span>
+        </div>
+        <h3 id="question-title" ref="heading" tabindex="-1">{{ current.question }}</h3>
+        <div class="options">
+          <button v-for="(option, i) in current.options" :key="i" type="button" class="btn chip"
+                  :class="{ 'chip--live': current.answer === option }" :aria-pressed="current.answer === option"
+                  :disabled="locked" @click="choose(option)">{{ option }}</button>
+        </div>
+        <div class="custom">
+          <input v-model="current.custom" class="input" aria-label="Свой ответ" placeholder="Свой ответ"
+                 :disabled="locked" @input="current.answer = ''" />
+          <button class="btn btn--primary" :disabled="locked || !current.custom.trim()">
+            {{ index + 1 === steps.length ? 'Построить' : 'Далее' }}
+          </button>
+        </div>
+        <button type="button" class="btn btn--quiet" :aria-pressed="current.answer === unknownAnswer"
+                :disabled="locked" @click="choose(unknownAnswer)">{{ unknownAnswer }}</button>
+      </form>
+
       <div v-else-if="mode === 'words'" class="panel words">
         <label class="field" for="describe">Опишите квартиру: размеры, где вход и окна, какая мебель нужна и что для вас важно</label>
         <div class="wordbox">
-          <textarea id="describe" v-model="text" class="input" rows="5" maxlength="4000" />
-          <VoiceButton @text="t => (text = t)" />
+          <textarea id="describe" ref="description" v-model="text" class="input" rows="5" maxlength="4000" :disabled="locked" />
+          <VoiceButton v-if="!locked" @text="t => (text = t.slice(0, 4000))" />
         </div>
         <div class="photo">
           <label class="btn btn--small">
-            <input type="file" accept="image/jpeg,image/png,image/webp" class="sr-only" @change="pickImage" />
+            <input type="file" accept="image/jpeg,image/png,image/webp" class="sr-only" :disabled="locked" @change="pickImage" />
             {{ image ? 'Заменить фото плана' : 'Добавить фото или чертёж' }}
           </label>
           <img v-if="image" :src="image" alt="" class="thumb" />
           <span v-if="imageName" class="hint">{{ imageName }} — уменьшено в браузере</span>
-          <button v-if="image" class="btn btn--small btn--quiet" @click="image = ''; imageName = ''">Убрать</button>
-          <span v-if="imgError" class="error">{{ imgError }}</span>
+          <button v-if="image" class="btn btn--small btn--quiet" :disabled="locked" @click="image = ''; imageName = ''">Убрать</button>
         </div>
         <p class="hint">По фото без обмеров геометрия ориентировочная: проверьте размеры, прежде чем решать, что сносить.</p>
-        <button class="btn btn--primary" :disabled="busy || (!text.trim() && !image)" @click="sendWords">Построить квартиру</button>
+        <button class="btn btn--primary" :disabled="locked || (!text.trim() && !image)" @click="sendWords">Построить квартиру</button>
       </div>
 
       <div v-else class="panel">
@@ -186,13 +306,21 @@ h2 { font-size: clamp(24px, 3vw, 34px); }
 .starter p { margin: 0; color: var(--ink-2); max-width: 36ch; }
 .starter .btn { justify-self: start; }
 
-.words { display: grid; gap: 14px; max-width: 760px; }
+.words { display: grid; gap: 14px; max-width: 760px; overflow-wrap: anywhere; }
 .wordbox { display: flex; gap: 10px; align-items: start; }
 .wordbox textarea { resize: vertical; font-size: 16px; line-height: 1.5; }
 .photo { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.photo label:focus-within { outline: 2.5px solid var(--cobalt); outline-offset: 2px; }
 .thumb { width: 56px; height: 56px; object-fit: cover; border-radius: var(--r-s); }
 .hint { color: var(--ink-2); font-size: 13px; margin: 0; }
 .words > .btn { justify-self: start; }
+.question { padding: clamp(16px, 3vw, 28px); background: var(--board); border-radius: var(--r-l); box-shadow: var(--shadow); }
+.question-head { display: flex; justify-content: space-between; align-items: center; }
+.question h3 { font-size: clamp(20px, 3vw, 28px); line-height: 1.3; }
+.options, .custom { display: flex; flex-wrap: wrap; gap: 8px; }
+.options .chip { border-color: transparent; font-size: 15px; padding: 8px 16px; white-space: normal; text-align: left; }
+.question .btn[aria-pressed="true"] { border-color: var(--cobalt); }
+.custom .input { flex: 1 1 150px; min-width: 0; font-size: 16px; }
 
 .error { color: var(--signal); background: var(--signal-soft); padding: 10px 14px; border-radius: var(--r-m); margin: 0 0 14px; font-weight: 500; }
 .busy { display: flex; gap: 10px; align-items: center; color: var(--cobalt); font-weight: 600; margin: 0 0 14px; }
