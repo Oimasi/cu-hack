@@ -1,6 +1,297 @@
 {
   "components": {
     "schemas": {
+      "Apartment": {
+        "additionalProperties": false,
+        "properties": {
+          "entry": {
+            "items": {
+              "maximum": 1000.0,
+              "minimum": 0.0,
+              "multipleOf": 10.0,
+              "type": "integer"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Entry",
+            "type": "array"
+          },
+          "furniture": {
+            "items": {
+              "$ref": "#/components/schemas/Furniture"
+            },
+            "maxItems": 14,
+            "title": "Furniture",
+            "type": "array"
+          },
+          "id": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "outline": {
+            "items": {
+              "items": {
+                "maximum": 1000.0,
+                "minimum": 0.0,
+                "multipleOf": 10.0,
+                "type": "integer"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "maxItems": 10200,
+            "minItems": 4,
+            "title": "Outline",
+            "type": "array"
+          },
+          "walls": {
+            "items": {
+              "$ref": "#/components/schemas/Wall"
+            },
+            "maxItems": 3,
+            "title": "Walls",
+            "type": "array"
+          },
+          "windows": {
+            "items": {
+              "items": {
+                "maximum": 1000.0,
+                "minimum": 0.0,
+                "multipleOf": 10.0,
+                "type": "integer"
+              },
+              "maxItems": 4,
+              "minItems": 4,
+              "type": "array"
+            },
+            "maxItems": 10200,
+            "title": "Windows",
+            "type": "array"
+          },
+          "wishes": {
+            "items": {
+              "$ref": "#/components/schemas/Wish"
+            },
+            "maxItems": 8,
+            "title": "Wishes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "outline",
+          "entry",
+          "windows",
+          "walls",
+          "furniture",
+          "wishes"
+        ],
+        "title": "Apartment",
+        "type": "object"
+      },
+      "BasePlan": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Item"
+            },
+            "maxItems": 14,
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "BasePlan",
+        "type": "object"
+      },
+      "Check": {
+        "additionalProperties": false,
+        "properties": {
+          "apartment": {
+            "$ref": "#/components/schemas/Apartment"
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BasePlan"
+              },
+              {
+                "$ref": "#/components/schemas/RemodelPlan"
+              }
+            ],
+            "title": "Plan"
+          },
+          "variant": {
+            "enum": [
+              "base",
+              "remodel"
+            ],
+            "title": "Variant",
+            "type": "string"
+          }
+        },
+        "required": [
+          "apartment",
+          "variant",
+          "plan"
+        ],
+        "title": "Check",
+        "type": "object"
+      },
+      "Choice": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "default": 1,
+            "maximum": 14.0,
+            "minimum": 1.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "required": {
+            "default": true,
+            "title": "Required",
+            "type": "boolean"
+          },
+          "size": {
+            "items": {
+              "exclusiveMinimum": 0.0,
+              "maximum": 10000.0,
+              "multipleOf": 10.0,
+              "type": "integer"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "title": "Size",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "size"
+        ],
+        "title": "Choice",
+        "type": "object"
+      },
+      "Description": {
+        "additionalProperties": false,
+        "properties": {
+          "image": {
+            "anyOf": [
+              {
+                "maxLength": 956000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image"
+          },
+          "text": {
+            "default": "",
+            "maxLength": 4000,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "title": "Description",
+        "type": "object"
+      },
+      "Furniture": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "required": {
+            "title": "Required",
+            "type": "boolean"
+          },
+          "size": {
+            "items": {
+              "exclusiveMinimum": 0.0,
+              "maximum": 10000.0,
+              "multipleOf": 10.0,
+              "type": "integer"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "title": "Size",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "size",
+          "required"
+        ],
+        "title": "Furniture",
+        "type": "object"
+      },
+      "Generated": {
+        "additionalProperties": false,
+        "properties": {
+          "apartment": {
+            "$ref": "#/components/schemas/Apartment"
+          },
+          "reports": {
+            "$ref": "#/components/schemas/Reports"
+          },
+          "result": {
+            "$ref": "#/components/schemas/Result"
+          }
+        },
+        "required": [
+          "result",
+          "reports",
+          "apartment"
+        ],
+        "title": "Generated",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
       "Health": {
         "properties": {
           "release": {
@@ -19,6 +310,481 @@
         ],
         "title": "Health",
         "type": "object"
+      },
+      "Interpretation": {
+        "additionalProperties": false,
+        "properties": {
+          "apartment": {
+            "$ref": "#/components/schemas/Apartment"
+          },
+          "reports": {
+            "$ref": "#/components/schemas/Reports"
+          },
+          "result": {
+            "$ref": "#/components/schemas/Result"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "result",
+          "reports",
+          "apartment",
+          "warnings"
+        ],
+        "title": "Interpretation",
+        "type": "object"
+      },
+      "Item": {
+        "additionalProperties": false,
+        "properties": {
+          "angle": {
+            "enum": [
+              0,
+              90,
+              180,
+              270
+            ],
+            "title": "Angle",
+            "type": "integer"
+          },
+          "id": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "x": {
+            "maximum": 10000.0,
+            "minimum": -10000.0,
+            "multipleOf": 10.0,
+            "title": "X",
+            "type": "integer"
+          },
+          "y": {
+            "maximum": 10000.0,
+            "minimum": -10000.0,
+            "multipleOf": 10.0,
+            "title": "Y",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "x",
+          "y",
+          "angle"
+        ],
+        "title": "Item",
+        "type": "object"
+      },
+      "Missing": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "Missing",
+        "type": "object"
+      },
+      "Partition": {
+        "additionalProperties": false,
+        "properties": {
+          "door": {
+            "items": {
+              "maximum": 1000.0,
+              "minimum": 0.0,
+              "multipleOf": 10.0,
+              "type": "integer"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Door",
+            "type": "array"
+          },
+          "line": {
+            "items": {
+              "maximum": 1000.0,
+              "minimum": 0.0,
+              "multipleOf": 10.0,
+              "type": "integer"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Line",
+            "type": "array"
+          }
+        },
+        "required": [
+          "line",
+          "door"
+        ],
+        "title": "Partition",
+        "type": "object"
+      },
+      "RemodelPlan": {
+        "additionalProperties": false,
+        "properties": {
+          "add": {
+            "items": {
+              "$ref": "#/components/schemas/Partition"
+            },
+            "maxItems": 3,
+            "title": "Add",
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Item"
+            },
+            "maxItems": 14,
+            "title": "Items",
+            "type": "array"
+          },
+          "remove": {
+            "items": {
+              "maxLength": 500,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 3,
+            "title": "Remove",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "remove",
+          "add"
+        ],
+        "title": "RemodelPlan",
+        "type": "object"
+      },
+      "Report": {
+        "additionalProperties": false,
+        "properties": {
+          "valid": {
+            "title": "Valid",
+            "type": "boolean"
+          },
+          "violations": {
+            "items": {
+              "$ref": "#/components/schemas/Violation"
+            },
+            "title": "Violations",
+            "type": "array"
+          },
+          "wishes": {
+            "items": {
+              "$ref": "#/components/schemas/WishResult"
+            },
+            "title": "Wishes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "valid",
+          "violations",
+          "wishes"
+        ],
+        "title": "Report",
+        "type": "object"
+      },
+      "Reports": {
+        "additionalProperties": false,
+        "properties": {
+          "base": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Report"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "remodel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Report"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "base",
+          "remodel"
+        ],
+        "title": "Reports",
+        "type": "object"
+      },
+      "Result": {
+        "additionalProperties": false,
+        "properties": {
+          "base": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BasePlan"
+              },
+              {
+                "$ref": "#/components/schemas/Missing"
+              }
+            ],
+            "title": "Base"
+          },
+          "id": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "remodel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RemodelPlan"
+              },
+              {
+                "$ref": "#/components/schemas/Missing"
+              }
+            ],
+            "title": "Remodel"
+          }
+        },
+        "required": [
+          "id",
+          "base",
+          "remodel"
+        ],
+        "title": "Result",
+        "type": "object"
+      },
+      "Selection": {
+        "additionalProperties": false,
+        "properties": {
+          "furniture": {
+            "items": {
+              "$ref": "#/components/schemas/Choice"
+            },
+            "maxItems": 14,
+            "minItems": 1,
+            "title": "Furniture",
+            "type": "array"
+          }
+        },
+        "required": [
+          "furniture"
+        ],
+        "title": "Selection",
+        "type": "object"
+      },
+      "Solution": {
+        "additionalProperties": false,
+        "properties": {
+          "reports": {
+            "$ref": "#/components/schemas/Reports"
+          },
+          "result": {
+            "$ref": "#/components/schemas/Result"
+          }
+        },
+        "required": [
+          "result",
+          "reports"
+        ],
+        "title": "Solution",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      },
+      "Violation": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "items",
+          "message"
+        ],
+        "title": "Violation",
+        "type": "object"
+      },
+      "Wall": {
+        "additionalProperties": false,
+        "properties": {
+          "door": {
+            "items": {
+              "maximum": 1000.0,
+              "minimum": 0.0,
+              "multipleOf": 10.0,
+              "type": "integer"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Door",
+            "type": "array"
+          },
+          "id": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "line": {
+            "items": {
+              "maximum": 1000.0,
+              "minimum": 0.0,
+              "multipleOf": 10.0,
+              "type": "integer"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Line",
+            "type": "array"
+          },
+          "load_bearing": {
+            "title": "Load Bearing",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "line",
+          "door",
+          "id",
+          "load_bearing"
+        ],
+        "title": "Wall",
+        "type": "object"
+      },
+      "Wish": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "maxLength": 500,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 14,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          },
+          "type": {
+            "enum": [
+              "near_window",
+              "same_room",
+              "separate",
+              "exclusive_room"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "items"
+        ],
+        "title": "Wish",
+        "type": "object"
+      },
+      "WishResult": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "met": {
+            "title": "Met",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "met",
+          "message"
+        ],
+        "title": "WishResult",
+        "type": "object"
       }
     }
   },
@@ -28,6 +794,83 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/generate": {
+      "post": {
+        "description": "Построить пример квартиры по списку мебели и рассчитать оба варианта.",
+        "operationId": "generate_api_generate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Selection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Generated"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Generate"
+      }
+    },
+    "/api/generate/stream": {
+      "post": {
+        "operationId": "generate_stream_api_generate_stream_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Selection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Построчный поток событий построения"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Generate Stream"
+      }
+    },
     "/api/health": {
       "get": {
         "description": "Версия запущенного API. Полная версия сайта доступна на /version.txt.",
@@ -45,6 +888,211 @@
           }
         },
         "summary": "Health"
+      }
+    },
+    "/api/interpret": {
+      "post": {
+        "description": "Создать черновик по описанию или фото и расставить мебель.",
+        "operationId": "interpret_api_interpret_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Description"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Interpretation"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "description": "Лимит запросов"
+          },
+          "502": {
+            "description": "Ошибка модели"
+          },
+          "503": {
+            "description": "Нет ключа"
+          },
+          "504": {
+            "description": "Таймаут"
+          }
+        },
+        "summary": "Interpret"
+      }
+    },
+    "/api/interpret/stream": {
+      "post": {
+        "operationId": "interpret_stream_api_interpret_stream_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Description"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Построчный поток событий построения"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Interpret Stream"
+      }
+    },
+    "/api/solve": {
+      "post": {
+        "description": "Расставить мебель в одной квартире с ремонтом и без него.",
+        "operationId": "solve_api_solve_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Apartment"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Solution"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Solve"
+      }
+    },
+    "/api/solve/stream": {
+      "post": {
+        "operationId": "solve_stream_api_solve_stream_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Apartment"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Построчный поток событий построения"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Solve Stream"
+      }
+    },
+    "/api/validate": {
+      "post": {
+        "description": "Проверить план после ручного редактирования.",
+        "operationId": "check_api_validate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Check"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Report"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check"
       }
     }
   }

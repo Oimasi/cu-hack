@@ -1,0 +1,74 @@
+from math import ceil, sqrt
+from time import monotonic
+from uuid import uuid4
+
+from geometry import validate
+from layouts import proposals
+from models import Apartment, Selection
+from solver import place
+
+
+def generate_apartment(selection: Selection) -> Apartment:
+    furniture = []
+    for choice in selection.furniture:
+        for _ in range(choice.count):
+            furniture.append(dict(id=f'F{len(furniture)+1}', name=choice.name,
+                                  size=choice.size, required=choice.required))
+
+    # Reserve circulation space around each footprint, then round up to 10 cm.
+    sizes = [sorted(item['size']) for item in furniture]
+    area = sum((a + 80) * (b + 80) for a, b in sizes) * 1.6
+    width = min(1000, max(500, max(b for a, b in sizes) + 120, ceil(sqrt(area * 1.3) / 10) * 10))
+    height = min(1000, max(400, max(a for a, b in sizes) + 120, ceil(area / width / 10) * 10))
+    left = (width // 20 - 5) * 10
+    return Apartment(id=uuid4().hex, name='Моя квартира', furniture=furniture,
+                     outline=[[0, 0], [width, 0], [width, height], [0, height]],
+                     entry=[left, 0, left + 90, 0], walls=[], wishes=[],
+                     windows=[[40, height, 180, height], [width-180, height, width-40, height]])
+
+
+def best_plan(apt: dict, variant: str, emit=None):
+    base = variant == 'base'
+    deadline = monotonic() + (1.2 if base else 2.8)
+    best = None
+    reason = 'Не найден вариант перепланировки с доступными проходами.'
+    for changes in ([{}] if base else proposals(apt)):
+        if monotonic() >= deadline:
+            break
+        empty = validate(apt, variant, {'items': [], **changes}, partial=True)
+        if not empty['valid']:
+            if base:
+                reason = empty['violations'][0]['message']
+            continue
+        plan = place(apt, variant, changes, deadline if base else min(deadline, monotonic()+0.55),
+                     validate, emit if best is None else None)
+        if 'reason' in plan:
+            reason = plan['reason']
+            continue
+        report = validate(apt, variant, plan)
+        if not report['valid']:
+            reason = report['violations'][0]['message']
+            continue
+        score = sum(w['met'] for w in report['wishes']), len(plan['items'])
+        if best is None or score > best[0]:
+            if emit and best is not None:
+                emit({'type': 'preview', 'variant': variant, 'plan': plan})
+            best = score, plan, report
+        if score == (len(apt['wishes']), len(apt['furniture'])):
+            break
+    return best[1:] if best else ({'reason': reason[:500]}, None)
+
+
+def solve_apartment(apartment: Apartment, emit=None) -> dict:
+    apt = apartment.model_dump()
+    if emit:
+        emit({'type': 'apartment', 'apartment': apt})
+    result = {'id': apt['id']}
+    reports = {}
+    for variant in ('base', 'remodel'):
+        if emit:
+            emit({'type': 'search', 'variant': variant})
+        result[variant], reports[variant] = best_plan(apt, variant, emit)
+        if emit:
+            emit({'type': 'variant', 'variant': variant, 'plan': result[variant], 'report': reports[variant]})
+    return {'result': result, 'reports': reports}

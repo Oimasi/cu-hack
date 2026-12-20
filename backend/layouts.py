@@ -1,0 +1,247 @@
+"""Deterministic, furniture-aware shortlist of structural changes."""
+
+from bisect import bisect_right
+from collections.abc import Iterator
+from itertools import combinations, pairwise
+
+
+def _inside(x, y, boundary):
+    return sum(x < a == c and b <= y < d for a, b, c, d in boundary) % 2
+
+
+def _touch(a, b):
+    return max(a[0], b[0]) <= min(a[2], b[2]) and max(a[1], b[1]) <= min(a[3], b[3])
+
+
+def _rooms(boundary, lines, windows):
+    # Compress each grid axis at vertices. Closed walls are exact cell edges.
+    segments = boundary + lines
+    xs = sorted({s[i] for s in segments for i in (0, 2)})
+    ys = sorted({s[i] for s in segments for i in (1, 3)})
+    cells = {(i, j) for i, (a, c) in enumerate(pairwise(xs))
+             for j, (b, d) in enumerate(pairwise(ys)) if _inside((a + c) / 2, (b + d) / 2, boundary)}
+    if not cells:
+        return []
+    blocked = set()
+    for a, b, c, d in lines:
+        i, j = xs.index(a), ys.index(b)
+        if a == c:
+            blocked.update(((i - 1, k), (i, k)) for k in range(j, ys.index(d)))
+        else:
+            blocked.update(((k, j - 1), (k, j)) for k in range(i, xs.index(c)))
+
+    labels = {}
+    rooms = []
+    for cell in sorted(cells):
+        if cell in labels:
+            continue
+        stack = [cell]
+        members = []
+        labels[cell] = len(rooms)
+        while stack:
+            i, j = current = stack.pop()
+            members.append(current)
+            for other in ((i - 1, j), (i + 1, j), (i, j - 1), (i, j + 1)):
+                edge = (current, other) if current < other else (other, current)
+                if other in cells and other not in labels and edge not in blocked:
+                    labels[other] = labels[cell]
+                    stack.append(other)
+        width = max(xs[i + 1] for i, _ in members) - min(xs[i] for i, _ in members)
+        depth = max(ys[j + 1] for _, j in members) - min(ys[j] for _, j in members)
+        area = sum((xs[i + 1] - xs[i]) * (ys[j + 1] - ys[j]) for i, j in members)
+        rooms.append((width, depth, area, []))
+
+    if any(a not in labels or b not in labels or labels[a] == labels[b] for a, b in blocked):
+        return []  # At least one wall faces the outside or does not separate rooms.
+    for a, b, c, d in windows:
+        x, y = (a + c) / 2, (b + d) / 2
+        for dx, dy in ((-1, 0), (1, 0)) if a == c else ((0, -1), (0, 1)):
+            cell = bisect_right(xs, x + dx) - 1, bisect_right(ys, y + dy) - 1
+            if cell in labels:
+                rooms[labels[cell]][3].append((a == c, c - a + d - b))
+                break
+    return rooms
+
+
+def _quality(rooms, furniture, wishes):
+    if not rooms:
+        return None
+    fits, near = {}, {}
+    for item in furniture:
+        key = item["id"]
+        a, b = item["size"]
+        fits[key], near[key] = set(), set()
+        for i, (width, depth, area, windows) in enumerate(rooms):
+            if a * b + 3600 > area:
+                continue
+            for w, d in ((a, b), (b, a)):
+                if not ((w + 60 <= width and 60 <= d <= depth)
+                        or (d + 60 <= depth and 60 <= w <= width)):
+                    continue
+                fits[key].add(i)
+                if any(length >= 60 and (d if vertical else w) >= 60
+                       for vertical, length in windows):
+                    near[key].add(i)
+        if item["required"] and not fits[key]:
+            return None
+
+    by_window = {w["items"][0] for w in wishes if w["type"] == "near_window"}
+    preferred = {key: (near[key] or options) if key in by_window else options
+                 for key, options in fits.items()}
+    score = 0
+    for wish in wishes:
+        a, *rest = wish["items"]
+        kind = wish["type"]
+        if kind == "near_window":
+            score += 100 * bool(near.get(a))
+        elif kind in {"same_room", "separate"}:
+            b = rest[0]
+            left, right = preferred.get(a, set()), preferred.get(b, set())
+            if kind == "same_room":
+                shared = left & right
+                score += 100 * bool(shared)
+                if a in by_window and b in by_window:
+                    score += 12 * any(sum(n >= 60 for _, n in rooms[i][3]) >= 2 for i in shared)
+            else:
+                score += 100 * bool(left and right and len(left | right) > 1)
+
+    target = 2 if any(w["type"] in ("separate", "exclusive_room") for w in wishes) else 1
+    score -= 8 * abs(len(rooms) - target)
+    score += 3 * sum(any(n >= 60 for _, n in room[3]) for room in rooms)
+    score += 14 * min(r[2] for r in rooms) / sum(r[2] for r in rooms)
+    return score
+
+
+def _on_axis(axis, fixed, start, end):
+    return (start, fixed, end, fixed) if axis == 0 else (fixed, start, fixed, end)
+
+
+def _splits(boundary, walls, openings):
+    segments = boundary + tuple(wall["line"] for wall in walls)
+    for axis in (0, 1):
+        other = 1 - axis
+        low, high = min(s[other] for s in boundary), max(s[other + 2] for s in boundary)
+        for fixed in range(low + 10, high, 10):
+            cuts = {s[i] for s in segments if s[other] <= fixed <= s[other + 2]
+                    for i in (axis, axis + 2)}
+            for start, end in pairwise(sorted(cuts)):
+                if end - start < 100:
+                    continue
+                line = _on_axis(axis, fixed, start, end)
+                if any(_touch(line, opening) for opening in openings):
+                    continue
+                if any(s[other] == s[other + 2] == fixed
+                       and max(start, s[axis]) < min(end, s[axis + 2]) for s in segments):
+                    continue
+                middle = (start + end) / 2
+                if axis == 0 and not (_inside(middle, fixed - 1, boundary)
+                                      and _inside(middle, fixed + 1, boundary)):
+                    continue
+                if axis == 1 and not (_inside(fixed - 1, middle, boundary)
+                                      and _inside(fixed + 1, middle, boundary)):
+                    continue
+                yield line
+
+
+def _doors(line, boundary, walls, entry, old_door):
+    axis = int(line[0] == line[2])
+    other = 1 - axis
+    start, end, fixed = line[axis], line[axis + 2], line[other]
+    obstacles = boundary + walls
+    old_width = old_door[axis + 2] - old_door[axis] if old_door else 0
+    widths = (old_width, 90, 80) if 80 <= old_width <= 120 else (90, 80)
+    for width in dict.fromkeys(widths):
+        lo, hi = start + 10, end - width - 10
+        if lo > hi:
+            continue
+        # Favor approaches near the entry; keep several substantially different door positions.
+        entry_at = (entry[axis] + entry[axis + 2]) / 2
+        preferred = min(max(entry_at, start + .33 * (end - start)), start + .67 * (end - start))
+        accepted = []
+        starts = sorted(range(lo, hi + 1, 10), key=lambda at: abs(at + width / 2 - preferred))
+        for at in starts:
+            door = _on_axis(axis, fixed, at, at + width)
+            if door == old_door or any(abs(at - p) < 70 for p in accepted):
+                continue
+            if any(_touch(door, wall) for wall in walls):
+                continue
+            for offset in range(0, width - 59, 10):
+                p = at + offset
+                x, y, u, v = ((p, fixed - 60, p + 60, fixed + 60) if axis == 0
+                              else (fixed - 60, p, fixed + 60, p + 60))
+                if _inside((x + u) / 2, (y + v) / 2, boundary) and not any(
+                    a < u and c > x and b < v and d > y for a, b, c, d in obstacles
+                ):
+                    accepted.append(at)
+                    yield door
+                    break
+            if len(accepted) == 3:
+                return
+        if accepted:
+            return
+
+
+def proposals(apartment: dict) -> Iterator[dict]:
+    """Yield ranked wall edits in centimeters for downstream placement and validation."""
+    outline = apartment["outline"]
+    boundary = tuple((*map(min, a, b), *map(max, a, b))
+                     for a, b in pairwise([*outline, outline[0]]))
+    entry, windows = apartment["entry"], tuple(apartment["windows"])
+    walls = tuple(apartment["walls"])
+    removable = tuple(w for w in walls if not w["load_bearing"])
+    candidates = []
+
+    def rank(removed, remaining, line=None, old_door=None):
+        lines = tuple(w["line"] for w in remaining)
+        rooms = _rooms(boundary, lines + ((line,) if line else ()), windows)
+        score = _quality(rooms, apartment["furniture"], apartment["wishes"])
+        if score is None:
+            return
+        doors = tuple(_doors(line, boundary, lines, entry, old_door)) if line else (None,)
+        if doors:
+            cost = len(removed) + bool(line) - bool(old_door)
+            candidates.append((score - cost, tuple(w["id"] for w in removed), line, doors))
+
+    for count in range(1, len(removable) + 1):
+        for removed in combinations(removable, count):
+            rank(removed, tuple(w for w in walls if w not in removed))
+    # shortcut: one new wall per proposal; combine splits if multi-wall search is needed.
+    for removed in ((), *((wall,) for wall in removable)):
+        remaining = tuple(w for w in walls if w not in removed)
+        openings = (entry, *windows, *(w["door"] for w in remaining))
+        if removed:
+            rank(removed, remaining, tuple(removed[0]["line"]), tuple(removed[0]["door"]))
+        for line in _splits(boundary, remaining, openings):
+            if not removed or line != tuple(removed[0]["line"]):
+                rank(removed, remaining, line)
+
+    # Spread the first few solver calls across distinct edits, not adjacent grid lines.
+    distinct, nearby, groups = [], [], {}
+    for candidate in sorted(candidates, key=lambda c: -c[0]):
+        _, removed, line, _ = candidate
+        if not line:
+            distinct.append(candidate)
+            continue
+        axis = int(line[0] == line[2])
+        fixed = line[1 - axis]
+        positions = groups.setdefault((removed, axis, line[axis], line[axis + 2]), [])
+        if any(abs(fixed - other) < 70 for other in positions):
+            nearby.append(candidate)
+        else:
+            distinct.append(candidate)
+            positions.append(fixed)
+
+    def emit(candidate, index):
+        _, removed, line, doors = candidate
+        return {"remove": list(removed),
+                "add": [{"line": list(line), "door": list(doors[index])}] if line else []}
+
+    for candidate in distinct[:7]:
+        yield emit(candidate, 0)
+    for candidate in distinct[:3]:
+        if len(candidate[3]) > 1:
+            yield emit(candidate, 1)
+    for i, candidate in enumerate(distinct + nearby):
+        first = 2 if i < 3 else 1 if i < 7 else 0
+        for index in range(first, len(candidate[3])):
+            yield emit(candidate, index)

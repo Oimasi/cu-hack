@@ -2,7 +2,14 @@ import os
 from typing import Literal
 
 from fastapi import FastAPI
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
+
+from geometry import validate
+from interpret import Description, Interpretation, extract
+from models import Apartment, Check, Generated, Report, Selection, Solution
+from planning import generate_apartment, solve_apartment
+from streaming import stream
 
 app = FastAPI(
     title="CU Hack",
@@ -22,3 +29,56 @@ class Health(BaseModel):
 async def health() -> Health:
     """Версия запущенного API. Полная версия сайта доступна на /version.txt."""
     return Health(status="ok", release=os.getenv("RELEASE", "local"))
+
+
+@app.post('/api/solve')
+def solve(apartment: Apartment) -> Solution:
+    """Расставить мебель в одной квартире с ремонтом и без него."""
+    return Solution(**solve_apartment(apartment))
+
+
+@app.post('/api/generate')
+def generate(selection: Selection) -> Generated:
+    """Построить пример квартиры по списку мебели и рассчитать оба варианта."""
+    apartment = generate_apartment(selection)
+    return Generated(apartment=apartment, **solve_apartment(apartment))
+
+
+@app.post('/api/validate')
+def check(request: Check) -> Report:
+    """Проверить план после ручного редактирования."""
+    return Report(**validate(request.apartment.model_dump(), request.variant, request.plan.model_dump()))
+
+
+@app.post('/api/interpret', responses={status: {'description': description} for status, description in
+          [(429, 'Лимит запросов'), (502, 'Ошибка модели'), (503, 'Нет ключа'), (504, 'Таймаут')]})
+def interpret(source: Description) -> Interpretation:
+    """Создать черновик по описанию или фото и расставить мебель."""
+    return interpret_and_solve(source)
+
+
+def interpret_and_solve(source, emit=None):
+    apartment = extract(source)
+    return Interpretation(apartment=apartment, **solve_apartment(apartment, emit), warnings=[
+        'Это черновик. Проверьте габариты, расположение проёмов и несущие стены по обмерам.'
+    ])
+
+
+EVENTS = {200: {'description': 'Построчный поток событий построения',
+                'content': {'application/x-ndjson': {'schema': {'type': 'string'}}}}}
+
+
+@app.post('/api/solve/stream', response_class=StreamingResponse, responses=EVENTS)
+def solve_stream(apartment: Apartment):
+    return stream(lambda emit: Solution(**solve_apartment(apartment, emit)).model_dump())
+
+
+@app.post('/api/generate/stream', response_class=StreamingResponse, responses=EVENTS)
+def generate_stream(selection: Selection):
+    apartment = generate_apartment(selection)
+    return stream(lambda emit: Generated(apartment=apartment, **solve_apartment(apartment, emit)).model_dump())
+
+
+@app.post('/api/interpret/stream', response_class=StreamingResponse, responses=EVENTS)
+def interpret_stream(source: Description):
+    return stream(lambda emit: interpret_and_solve(source, emit).model_dump())
