@@ -16,6 +16,7 @@ def _role(item):
     name = item['name'].casefold()
     for role, stems in [('bed', ('кроват', 'bed')), ('wardrobe', ('шкаф', 'wardrobe')),
                         ('chair', ('кресл', 'armchair')), ('sofa', ('диван', 'sofa')),
+                        ('shelf', ('стеллаж', 'shelf')),
                         ('plant', ('растени', 'куст', 'цветок', 'пальм', 'фикус', 'plant', 'shrub')),
                         ('dining', ('обеден', 'dining')), ('desk', ('письмен', 'рабочий стол', 'desk'))]:
         if any(stem in name for stem in stems):
@@ -75,6 +76,7 @@ class _Candidate(NamedTuple):
     sight: tuple
     contact: int
     clearance: int
+    bed_sides: int
 
 
 class _Floor:
@@ -113,6 +115,7 @@ class _Floor:
         low, high, _ = self.landings(self.line(apartment["entry"]))
         self.entry = self.squares & (low | high)
         self.gates = [(low, shift) for _, door in walls for low, _, shift in [self.landings(door)]]
+        self.doors = [self.line(apartment['entry']), *(door for _, door in walls)]
         self.windows = [self.line(window) for window in apartment["windows"]]
         windows = self.edges(self.windows)
         self.window_edges = windows
@@ -261,23 +264,25 @@ class _Floor:
                 interior = anchors & ~edge & ~near
                 # shortcut: sample wall and interior anchors; increase sampling for tighter cases.
                 for group, limit in ((anchors & near & edge, 24), (anchors & near & ~edge, 16),
-                                     (anchors & edge & ~near, 24), (interior & self.lattice, 12),
+                                     (anchors & edge & ~near, 60 if role == 'bed' and size[0] < 140 else 24),
+                                     (interior & self.lattice, 12),
                                      (interior & ~self.lattice, 8)):
                     if monotonic() >= deadline:
                         return
                     for index in _sample(group, limit):
                         y, x = divmod(index, p)
                         lv, lh = self.wall_side
-                        access = 0
+                        across = along = 0
                         if h >= SIDE:
                             if x >= SIDE:
-                                access |= self.box(x - SIDE, y, 1, h - SIDE + 1) & ~(lv >> SIDE)
-                            access |= self.box(x + w, y, 1, h - SIDE + 1) & ~lv
+                                across |= self.box(x - SIDE, y, 1, h - SIDE + 1) & ~(lv >> SIDE)
+                            across |= self.box(x + w, y, 1, h - SIDE + 1) & ~lv
                         if w >= SIDE:
                             if y >= SIDE:
-                                access |= self.box(x, y - SIDE, w - SIDE + 1, 1) & ~(lh >> (SIDE * p))
-                            access |= self.box(x, y + h, w - SIDE + 1, 1) & ~lh
-                        access &= self.squares
+                                along |= self.box(x, y - SIDE, w - SIDE + 1, 1) & ~(lh >> (SIDE * p))
+                            along |= self.box(x, y + h, w - SIDE + 1, 1) & ~lh
+                        access = (along | across) & self.squares
+                        bed_sides = (along if angle else across) if role == 'bed' else 0
                         if not access:
                             continue
                         blocked = self.clipped_box(x - 5, y - 5, x + w, y + h)
@@ -326,10 +331,29 @@ class _Floor:
                                         contact += 20
                         if role == 'bed':
                             if front & bit:
-                                contact += 160
+                                contact += 270
                             elif reverse & bit:
                                 facing += 180
-                                contact += 160
+                                contact += 270
+                            if size[0] < 140:
+                                sides = self.strips(x, y, w, h, not angle, SIDE, cells)
+                                clearance = next((side for side in sides if side), 0)
+                                if clearance:
+                                    contact += 45
+                                foot = tuple(self.strips(x, y, w, h, angle, SIDE, cells))[facing // 180]
+                                if foot:
+                                    contact += 40
+                            else:
+                                foot = tuple(self.strips(x, y, w, h, angle, SIDE, cells))[facing // 180]
+                                if foot:
+                                    contact += 25
+                                    clearance |= foot
+                                else:
+                                    contact -= 210
+                        if role in ('bed', 'sofa'):
+                            for a, b, u, v in self.doors:
+                                gap = max(a - x - w, x - u, b - y - h, y - v, 0)
+                                contact -= max(0, 9 - gap) * (22 if role == 'bed' else 5)
                         if role == 'wardrobe':
                             backs = touches[:2] if angle else touches[2:]
                             if (backs[0] | backs[1]) & bit:
@@ -339,7 +363,7 @@ class _Floor:
                                 gap = max(a - x - w, x - u, b - y - h, y - v, 0)
                                 contact -= max(0, 7 - gap) * 24
                         yield _Candidate(x, y, facing, room, self.box(x, y, w, h),
-                                         blocked, access, gates, sight, contact, clearance)
+                                         blocked, access, gates, sight, contact, clearance, bed_sides)
 
     def reachable(self, free, chosen):
         reached = free & self.entry
@@ -353,7 +377,7 @@ class _Floor:
             reached = expanded
         return (all(reached & (reached >> shift) & gate for gate, shift in self.gates)
                 and all(reached & room for room in self.rooms)
-                and all(not candidate or reached & candidate.access for candidate in chosen))
+                and all(not candidate or reached & candidate.access for candidate in chosen) and reached)
 
 
 class _State(NamedTuple):
@@ -390,12 +414,15 @@ def place(apartment: dict, variant: str, changes: dict, deadline: float, validat
                                       -item["size"][0] * item["size"][1], item["id"]))
 
     roles = [_role(item) for item in items]
+    beds = {i['id'] for i, r in zip(items, roles) if r == 'bed'}
+    bedroom_items = {key for wish in wishes if wish['type'] == 'same_room' and beds.intersection(wish['items'])
+                     for key in wish['items']}
     # Prefer a private bedroom over a walk-through room or the entrance hall.
     privacy = [0]
     for cells in floor.rooms:
         doors = sum(bool(cells & (gate | (gate << shift))) for gate, shift in floor.gates)
-        privacy.append(-160 * bool(cells & floor.entry) - 40 * max(0, doors - 1)
-                       - 90 * (not cells & floor.daylight))
+        privacy.append(-180 * bool(cells & floor.entry) - 180 * max(0, doors - 1)
+                       - 90 * (not cells & floor.daylight) - 45 * (cells.bit_count() < 800))
 
     def snapshot(state):
         return {**changes, "items": [
@@ -485,21 +512,41 @@ def place(apartment: dict, variant: str, changes: dict, deadline: float, validat
             comfort = [state.rank[2]] * (len(floor.rooms) + 1)
             seats = []
             clearance = 0
-            for prev in state.chosen:
+            work_zone = 0
+            for placed, r, prev in zip(items, roles, state.chosen):
                 if prev:
                     clearance |= prev.clearance
+                    if role == 'sofa' and r == 'desk':
+                        w, h = (n // STEP for n in placed['size'])
+                        if prev.angle % 180:
+                            w, h = h, w
+                        work_zone |= floor.clipped_box(prev.x-12, prev.y-12, prev.x+w+12, prev.y+h+12)
             for room in range(1, len(comfort)):
                 here = {r for r, prev in zip(roles, state.chosen) if prev and prev.room == room}
                 if role not in ('chair', 'plant') and not here - {'chair', 'plant'}:
                     comfort[room] += 180
                 if role == 'bed':
                     comfort[room] += privacy[room]
-                if role == 'sofa' and not floor.rooms[room-1] & floor.daylight:
+                elif item['id'] in bedroom_items:
+                    comfort[room] += privacy[room] // 2
+                if role in ('dining', 'sofa') and not floor.rooms[room-1] & floor.daylight:
                     comfort[room] -= 65
+                if role == 'sofa' and not _shift_intersection(
+                        _shift_intersection(floor.rooms[room-1], 25, 1), 25, floor.pitch):
+                    comfort[room] -= 110
+                if role == 'sofa' and any(prev and prev.room == room and placed['id'] in bedroom_items
+                                          for placed, prev in zip(items, state.chosen)):
+                    comfort[room] -= 100
+                if role == 'chair' and 'bed' in here:
+                    comfort[room] -= 35
+                if role == 'shelf' and 'desk' in here:
+                    comfort[room] += 20
+                if role == 'wardrobe' and 'wardrobe' in here:
+                    comfort[room] -= 55
                 if (role == 'wardrobe' and 'bed' in here) or (role == 'bed' and 'wardrobe' in here):
                     comfort[room] += 140
                 if (role == 'sofa' and 'bed' in here) or (role == 'bed' and 'sofa' in here):
-                    comfort[room] -= 100
+                    comfort[room] -= 220
             if role in ('chair', 'sofa'):
                 partner = 'chair' if role == 'sofa' else 'sofa'
                 seats = [prev for r, prev in zip(roles, state.chosen) if prev and r == partner]
@@ -525,9 +572,13 @@ def place(apartment: dict, variant: str, changes: dict, deadline: float, validat
                     quality -= 155
                 if c.clearance & state.occupied:
                     quality -= 155
+                if work_zone & c.occupied:
+                    quality -= 35
                 if seats:
                     quality += max((140 - abs(c.x - s.x) - abs(c.y - s.y)
                                     for s in seats if s.room == c.room), default=0)
+                    if any(c.blocked & s.blocked for s in seats):
+                        quality -= 10
                 rank = (relations + light, optional, quality, free.bit_count())
                 rooms = room_prefix + c.room
                 bucket = (rooms, c.x // 8, c.y // 8)
@@ -539,7 +590,12 @@ def place(apartment: dict, variant: str, changes: dict, deadline: float, validat
         for state in nlargest(BEAM * 4, proposed.values(), key=lambda s: s.rank):
             if monotonic() >= deadline:
                 break
-            if floor.reachable(state.free, state.chosen):
+            reached = floor.reachable(state.free, state.chosen)
+            if reached:
+                if any(c and c.bed_sides and (not c.bed_sides & reached
+                       or c.access & state.free & ~reached) for c in state.chosen):
+                    a, b, q, d = state.rank
+                    state = state._replace(rank=(a, b, q-100, d))
                 beam.append(state)
                 if len(beam) == BEAM:
                     break

@@ -4,6 +4,8 @@ from bisect import bisect_right
 from collections.abc import Iterator
 from itertools import combinations, pairwise
 
+from solver import _role
+
 
 def _inside(x, y, boundary):
     return sum(x < a == c and b <= y < d for a, b, c, d in boundary) % 2
@@ -101,11 +103,15 @@ def _quality(rooms, furniture, wishes):
                 shared = left & right
                 score += 100 * bool(shared)
                 if a in by_window and b in by_window:
-                    score += 12 * any(sum(n >= 60 for _, n in rooms[i][3]) >= 2 for i in shared)
+                    # Two desks can share a wide window without darkening the bedroom.
+                    score += 12 * any(sum(n // 60 for _, n in rooms[i][3]) >= 2 for i in shared)
             else:
                 score += 100 * bool(left and right and len(left | right) > 1)
 
     target = 2 if any(w["type"] in ("separate", "exclusive_room") for w in wishes) else 1
+    beds = {f['id'] for f in furniture if _role(f) == 'bed'}
+    if any(w['type'] == 'separate' and beds.issuperset(w['items']) for w in wishes):
+        target = 3
     score -= 8 * abs(len(rooms) - target)
     score += 3 * sum(any(n >= 60 for _, n in room[3]) for room in rooms)
     score += 14 * min(r[2] for r in rooms) / sum(r[2] for r in rooms)
@@ -200,16 +206,21 @@ def proposals(apartment: dict) -> Iterator[dict]:
         doors = tuple(_doors(line, boundary, lines, entry, old_door)) if line else (None,)
         if doors:
             cost = len(removed) + bool(line) - bool(old_door)
+            if line:
+                # Leave a return for trim and the swing of an existing door.
+                for a, b, u, v in (entry, *(w['door'] for w in remaining)):
+                    gap = max(a-line[2], line[0]-u, b-line[3], line[1]-v)
+                    cost += max(0, 30-gap) / 10
             candidates.append((score - cost, tuple(w["id"] for w in removed), line, doors))
 
     for count in range(1, len(removable) + 1):
         for removed in combinations(removable, count):
             rank(removed, tuple(w for w in walls if w not in removed))
-    # shortcut: one new wall per proposal; combine splits if multi-wall search is needed.
-    for removed in ((), *((wall,) for wall in removable)):
+    # Consider re-dividing two merged rooms as well as replacing a single partition.
+    for removed in ((), *((wall,) for wall in removable), *combinations(removable, 2)):
         remaining = tuple(w for w in walls if w not in removed)
         openings = (entry, *windows, *(w["door"] for w in remaining))
-        if removed:
+        if len(removed) == 1:
             rank(removed, remaining, tuple(removed[0]["line"]), tuple(removed[0]["door"]))
         for line in _splits(boundary, remaining, openings):
             if not removed or line != tuple(removed[0]["line"]):
@@ -236,8 +247,26 @@ def proposals(apartment: dict) -> Iterator[dict]:
         return {"remove": list(removed),
                 "add": [{"line": list(line), "door": list(doors[index])}] if line else []}
 
-    for candidate in distinct[:7]:
+    for i, candidate in enumerate(distinct[:7]):
         yield emit(candidate, 0)
+        # A central entry may leave neither side wide enough for a bed and a walk-around.
+        if i == 1 and not walls and len(boundary) == 4 and len(windows) >= 2 and any(
+                _role(f) == 'bed' and f['size'][0] >= 140 for f in apartment['furniture']):
+            axis = int(entry[0] == entry[2])
+            low, high = min(s[axis] for s in boundary), max(s[axis+2] for s in boundary)
+            middle = (low + high) // 20 * 10
+            edge = entry[1-axis]
+            far = max((s[j] for s in boundary for j in (1-axis, 3-axis)), key=lambda a: abs(a-edge))
+            hall = edge + (150 if far > edge else -150)
+            if abs(far-edge) >= 420 and low+260 <= middle <= high-260:
+                cross = _on_axis(axis, hall, low, high)
+                divider = _on_axis(1-axis, middle, min(hall, far), max(hall, far))
+                if any(_touch(line, w) for line in (cross, divider) for w in windows):
+                    continue
+                near = hall + 20 if far > edge else hall - 110
+                yield {'remove': [], 'add': [
+                    {'line': list(cross), 'door': list(_on_axis(axis, hall, middle-120, middle-30))},
+                    {'line': list(divider), 'door': list(_on_axis(1-axis, middle, near, near+90))}]}
     for candidate in distinct[:3]:
         if len(candidate[3]) > 1:
             yield emit(candidate, 1)
