@@ -1,0 +1,2 @@
+# Preserve the organizer's SHA256SUMS across Windows and Linux checkouts.
+* -text

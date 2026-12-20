@@ -1,0 +1,105 @@
+{
+  "version": 1,
+  "unit": "cm",
+  "grid": 10,
+  "apartments": [
+    {
+      "id": "A01",
+      "name": "Студия у окна",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          600,
+          0
+        ],
+        [
+          600,
+          450
+        ],
+        [
+          0,
+          450
+        ]
+      ],
+      "entry": [
+        250,
+        0,
+        340,
+        0
+      ],
+      "windows": [
+        [
+          50,
+          450,
+          190,
+          450
+        ],
+        [
+          400,
+          450,
+          540,
+          450
+        ]
+      ],
+      "walls": [],
+      "furniture": [
+        {
+          "id": "B",
+          "name": "Двуспальная кровать",
+          "size": [
+            160,
+            200
+          ],
+          "required": true
+        },
+        {
+          "id": "D",
+          "name": "Письменный стол",
+          "size": [
+            120,
+            60
+          ],
+          "required": true
+        },
+        {
+          "id": "W",
+          "name": "Шкаф",
+          "size": [
+            150,
+            60
+          ],
+          "required": true
+        },
+        {
+          "id": "A",
+          "name": "Кресло",
+          "size": [
+            80,
+            80
+          ],
+          "required": false
+        }
+      ],
+      "wishes": [
+        {
+          "id": "p1",
+          "type": "near_window",
+          "items": [
+            "D"
+          ]
+        },
+        {
+          "id": "p2",
+          "type": "separate",
+          "items": [
+            "B",
+            "D"
+          ]
+        }
+      ]
+    }
+  ]
+}
