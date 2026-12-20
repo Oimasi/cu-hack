@@ -57,3 +57,60 @@ assert.deepEqual(back.result, demoRes.results[0])
 assert.ok(code.length < 2000, `ссылка слишком длинная: ${code.length}`)
 
 console.log('selfcheck ok')
+
+// Конструктор: те же черновики, которые уходят из PlanDrawer по событию done.
+import { finishDraft, moveVertex, opening, rectangle, reshape, type Draft } from '../src/drawer.ts'
+import { signedArea } from '../src/geometry.ts'
+
+const studio: Draft = {
+  outline: rectangle(600, 450), closed: true, entry: [250, 0, 340, 0], windows: [], walls: [],
+}
+const built = finishDraft(studio, 'Студия')
+assert.ok('apt' in built)
+assert.deepEqual(built.apt, {
+  id: 'MY', name: 'Студия', outline: [[0, 0], [600, 0], [600, 450], [0, 450]],
+  entry: [250, 0, 340, 0], windows: [], walls: [], furniture: [], wishes: [],
+})
+
+// По часовой стрелке, со смещением. Площадь 6 × 4,5 минус ниша 2 × 2.
+const corner: Draft = {
+  ...studio, outline: [[100, 50], [100, 500], [500, 500], [500, 300], [700, 300], [700, 50]],
+  entry: [350, 50, 440, 50], windows: [[100, 150, 100, 270]],
+}
+const lPlan = finishDraft(corner, 'С нишей')
+assert.ok('apt' in lPlan)
+assert.equal(signedArea(lPlan.apt.outline), 230000)
+assert.deepEqual(lPlan.apt.entry, studio.entry)
+assert.deepEqual(lPlan.apt.windows, [[0, 100, 0, 220]])
+assert.equal(computeRooms(lPlan.apt, wallsFor(lPlan.apt, 'base')).rooms[0].area, 23)
+
+const partition: Draft['walls'][number] = {
+  line: [200, 0, 200, 450], door: opening([200, 0, 200, 450], 90), load_bearing: true,
+}
+const divided = reshape({ ...studio, walls: [partition] }, moveVertex(studio.outline, true, 2, [600, 500]))
+const two = finishDraft(divided, 'Две комнаты')
+assert.ok('apt' in two)
+assert.deepEqual(two.apt.walls, [{ ...partition, id: 'w1', line: [200, 0, 200, 500], door: [200, 210, 200, 300] }])
+assert.deepEqual(computeRooms(two.apt, wallsFor(two.apt, 'base')).rooms.map(room => room.area), [10, 20])
+
+function rejectDraft(changes: Partial<Draft>, reason: RegExp) {
+  const result = finishDraft({ ...studio, ...changes }, 'Ошибка')
+  assert.ok('error' in result)
+  assert.match(result.error, reason)
+}
+rejectDraft({ closed: false }, /Замкните/)
+rejectDraft({ outline: rectangle(1010, 450) }, /1000/)
+rejectDraft({ outline: [[0, 0], [600, 0], [600, 450], [200, 450], [200, -50], [0, -50]] }, /пересекаться/)
+rejectDraft({ entry: null }, /Вход/)
+rejectDraft({ entry: [250, 0, 350, 0] }, /90 см/)
+rejectDraft({ entry: [250, 10, 340, 10] }, /наружной/)
+rejectDraft({ windows: [[60, 450, 160, 450], [150, 450, 180, 450]] }, /пересекаться/)
+rejectDraft({ windows: [[200, 0, 280, 0]] }, /пересекаться/)
+rejectDraft({ windows: [[200, 100, 280, 100]] }, /наружной/)
+rejectDraft({ walls: [{ ...partition, door: [200, 0, 200, 90] }] }, /проёма/)
+rejectDraft({ walls: [{ ...partition, door: [200, 10, 200, 140] }] }, /проёма/)
+rejectDraft({ walls: [{ ...partition, line: [200, 0, 200, 400] }] }, /свободный конец/)
+rejectDraft({ walls: [{ ...partition, line: [200, 0, 200, 460] }] }, /внутри/)
+rejectDraft({ walls: [partition], entry: [200, 0, 290, 0] }, /касаться/)
+rejectDraft({ walls: Array(4).fill(partition) }, /трёх/)
+console.log('drawer ok')
