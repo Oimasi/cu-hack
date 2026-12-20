@@ -6,7 +6,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from geometry import validate
-from interpret import Description, Interpretation, extract
+from interpret import Description, Interpretation, extract_with_warnings
 from models import Apartment, Check, Generated, Report, Selection, Solution
 from planning import generate_apartment, solve_apartment
 from streaming import stream
@@ -58,8 +58,10 @@ def interpret(source: Description) -> Interpretation:
 
 
 def interpret_and_solve(source, emit=None):
-    apartment = extract(source)
+    result = extract_with_warnings(source)
+    apartment = result.apartment
     return Interpretation(apartment=apartment, **solve_apartment(apartment, emit), warnings=[
+        *result.warnings,
         'Это черновик. Проверьте габариты, расположение проёмов и несущие стены по обмерам.'
     ])
 
