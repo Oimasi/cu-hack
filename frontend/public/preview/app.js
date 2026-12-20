@@ -1,6 +1,8 @@
 import {plan,esc} from './plans.js'
 import {solve,validate} from './api.js'
 import {edit,types} from './editor.js'
+import {mountStart} from './start.js'
+import {setupView} from './view.js'
 
 const $=s=>document.querySelector(s), variants=['base','remodel'], names=['Без перепланировки','Перепланировка']
 let jobs=[],active,controller,selected,zoom=100,drag,busy=false
@@ -9,6 +11,7 @@ const label=j=>j.error?'Ошибка':j.phase||(!j.work?'В очереди':vari
 const message=e=>e.name==='TimeoutError'?'Сервер не ответил за 60 секунд':e.name==='TypeError'?'Не удалось получить данные сервера':e.message
 
 function progress(){
+ refreshView()
  const ready=jobs.filter(j=>j.original).length,errors=jobs.filter(j=>j.error).length
  const source=jobs[0]?.source
  $('#progress').textContent=[source,busy&&`${ready} из ${jobs.length}`,errors&&`Ошибок: ${errors}`].filter(Boolean).join(' · ')
@@ -35,40 +38,50 @@ async function run(list,edited){
  const {signal}=controller;busy=true
  for(const j of list){
   const a=edited||j.input
+  const endpoint=j.original?'solve':j.endpoint||'solve'
   j.phase='Подключение';j.error='';j.retry=a;j.live={result:{},reports:{}}
   if(active===j){selected=drag=null;render()}progress()
   try{
    const data=await solve(a,signal,m=>{
     if(signal.aborted)return
-    if(m.type==='apartment')j.live.a=m.apartment
+    if(m.type==='apartment'){
+     j.live.a=m.apartment
+     if(endpoint!=='solve'){
+      const b=$('nav').children[jobs.indexOf(j)]
+      b.title=b.querySelector('span').textContent=m.apartment.name
+     }
+    }
     if(m.type==='search')j.phase=m.variant==='base'?'Расстановка':'Перепланировка'
     if(['preview','variant'].includes(m.type)&&variants.includes(m.variant)){
      j.live.result[m.variant]=m.plan;j.live.reports[m.variant]=m.report
     }
     if(active===j)render()
     progress()
-   })
+   },endpoint)
    if(signal.aborted)return
-   if(!j.original)j.original={a,...data}
-   j.dirty=j.original.a!==a;j.work=structuredClone({a,...data})
+   const apartment=data.apartment||a
+   if(data.apartment){j.input=apartment;j.retry=apartment;$('#notice').textContent=data.warnings?.join(' ')||''}
+   if(!j.original)j.original={a:apartment,...data}
+   j.dirty=j.original.a!==apartment;j.work=structuredClone({a:apartment,...data})
   }catch(e){if(signal.aborted)return;j.error=message(e)}
   j.live=null;j.phase='';progress();if(active===j)render()
  }
  busy=false;progress()
 }
-async function start(file){
+async function start(file,endpoint,body){
  try{
   if(file?.size>5000000)throw Error('Файл больше 5 МБ')
-  const batch=file?JSON.parse(await file.text()):await (await fetch('../docs/Metrazh_Start_Data/batch.json',{signal:AbortSignal.timeout(8000)})).json()
+   const batch=endpoint?{version:1,unit:'cm',grid:10,apartments:[body]}:file?JSON.parse(await file.text()):await (await fetch('/docs/Metrazh_Start_Data/batch.json',{signal:AbortSignal.timeout(8000)})).json()
   const a=batch.apartments
-  if(batch.version!==1||batch.unit!=='cm'||batch.grid!==10||!Array.isArray(a)||!a.length||a.length>10||a.some(x=>typeof x?.id!=='string'||!x.id.trim())||new Set(a.map(x=>x.id)).size!==a.length)throw Error('Нужен batch.json версии 1: от 1 до 10 квартир с разными ID, сетка 10 см.')
+   if(!endpoint&&(batch.version!==1||batch.unit!=='cm'||batch.grid!==10||!Array.isArray(a)||!a.length||a.length>10||a.some(x=>typeof x?.id!=='string'||!x.id.trim())||new Set(a.map(x=>x.id)).size!==a.length))throw Error('Нужен batch.json версии 1: от 1 до 10 квартир с разными ID, сетка 10 см.')
+   home.hide()
   controller?.abort();controller=new AbortController();$('#notice').textContent=''
-  jobs=a.map(input=>({input,source:file?.name||''}))
+   jobs=a.map(input=>({input,endpoint,source:endpoint?'Мой проект':file?.name||''}))
   $('nav').replaceChildren(...jobs.map(j=>{
-   const b=document.createElement('button');b.title=`${j.input.id} · ${j.input.name??'Без названия'}`;b.innerHTML=`<span>${esc(b.title)}</span><small></small>`;b.onclick=()=>choose(j);return b
+    const b=document.createElement('button');b.title=j.input.id?`${j.input.id} · ${j.input.name??'Без названия'}`:'Новая квартира';b.innerHTML=`<span>${esc(b.title)}</span><small></small>`;b.onclick=()=>choose(j);return b
   }))
   choose(jobs[file?0:Math.min(1,jobs.length-1)]);await run(jobs)
- }catch(e){$('#notice').textContent=e instanceof SyntaxError?'Не удалось прочитать JSON. Проверьте файл.':message(e)}
+  }catch(e){const msg=e instanceof SyntaxError?'Не удалось прочитать JSON. Проверьте файл.':message(e);$('#notice').textContent=msg;throw Error(msg)}
 }
 $('#open').onclick=()=>$('#file').click()
 $('#file').onchange=e=>{if(e.target.files.length)start(e.target.files[0]);e.target.value=''}
@@ -116,7 +129,7 @@ function render(enter=false){
  const focus=document.activeElement.closest('.item')
  const focusKey=focus&&[focus.closest('article').dataset.v,focus.dataset.i]
  const data=current(),a=data?.a
- $('h1').textContent=active.input.name||active.input.id
+ $('h1').textContent=a?.name||active.input.name||active.input.id||(active.endpoint==='interpret'?'Распознаём план…':'Строим квартиру…')
  if(!a){$('main').textContent=active.error?'План недоступен':label(active)+'…';$('#reports').replaceChildren();$('#area').textContent='';tools();return}
  const area=Math.abs(a.outline.reduce((sum,[x,y],j)=>{const [u,v]=a.outline[(j+1)%a.outline.length];return sum+x*v-y*u},0))/20000
  $('#area').textContent=`${a.id} · ${area.toLocaleString('ru-RU')} м²${active.dirty?' · Черновик':''}`
@@ -198,4 +211,9 @@ $('main').onpointerup=$('main').onpointercancel=e=>{
  const {it,x,y,v}=drag;drag=null
  if(e.type==='pointercancel'){it.x=x;it.y=y;render()}else if(it.x!==x||it.y!==y)check(v)
 }
-start()
+const refreshView=setupView(()=>active?.live?null:active?.work)
+const home=mountStart({onFile:file=>start(file),onDemo:()=>start(),onCreate:(endpoint,body)=>start(null,endpoint,body)})
+const newProject=document.createElement('button')
+newProject.textContent='Новый проект'
+newProject.onclick=()=>home.show()
+$('header').append(newProject)

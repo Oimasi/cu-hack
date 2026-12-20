@@ -1,0 +1,198 @@
+import {plan} from './plans.js'
+
+const icons={
+ upload:'M4 15v5h16v-5M12 15V3m-6 6 6-6 6 6',
+ arrow:'M3 12h17m-7-7 7 7-7 7',
+ photo:'M3 4h18v16H3zM3 17l5-5 4 4 4-6 5 6M8 8h1',
+ mic:'M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0zM5 10v1a7 7 0 0 0 14 0v-1M12 18v4',
+ room:'M3 4h18v16h-7M8 20H3V4m5 0v5H3',
+ pen:'M4 16 17 3l4 4L8 20l-5 1zM14 6l4 4',
+ chair:'M6 11V7q0-3 3-3h6q3 0 3 3v4M3 13a2 2 0 0 1 4 0v1h10v-1a2 2 0 0 1 4 0v5H3zM6 18v3m12-3v3'
+}
+const icon=name=>`<svg width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none" aria-hidden="true"><path d="${icons[name]}"/></svg>`
+const catalog=[['Кровать',160,200,1],['Письменный стол',120,60,1],['Шкаф',150,60,1],['Кресло',80,80,0],['Диван',200,90,0],['Тумбочка',60,40,0]]
+
+async function shrink(file){
+ if(!['image/jpeg','image/webp','image/png'].includes(file.type)||file.size>25e6)throw Error('Выберите JPG, PNG или WebP до 25 МБ.')
+ const image=await createImageBitmap(file).catch(()=>{throw Error('Не удалось прочитать изображение. Выберите другой файл.')})
+ try{
+  const c=document.createElement('canvas'), ctx=c.getContext('2d')
+  for(let max=2000;max>=500;max*=.78){
+   const k=Math.min(1,max/Math.max(image.width,image.height))
+   c.width=Math.max(1,Math.round(image.width*k)); c.height=Math.max(1,Math.round(image.height*k))
+   ctx.fillStyle='white';ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(image,0,0,c.width,c.height)
+   const data=c.toDataURL('image/jpeg',.87)
+   if(data.length<930000)return data
+  }
+  throw Error('Фото слишком большое. Обрежьте его до границ плана.')
+ }finally{image.close()}
+}
+
+export function mountStart({onFile,onDemo,onCreate}){
+ const host=document.createElement('div'), root=host.attachShadow({mode:'open'})
+ const $=selector=>root.querySelector(selector), all=selector=>[...root.querySelectorAll(selector)]
+ const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition
+ root.innerHTML=`<link rel="stylesheet" href="${new URL('./start.css',import.meta.url)}">
+ <dialog aria-labelledby="start-title"><div class="layout">
+  <div class="desk">
+   <div class="brand"><svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="3"><path d="M2 30V3H30V30H19V12H12V30Z"/></svg>Метраж</div>
+   <div class="work">
+    <h1 id="start-title" tabindex="-1" autofocus>Планировка <br>квартиры</h1>
+    <p>Сравните два варианта расстановки мебели: с&nbsp;перепланировкой и&nbsp;без неё.</p>
+    <div class="actions"><button class="primary" id="upload">${icon('upload')}Загрузить JSON</button><button id="demo">Попробовать пример ${icon('arrow')}</button></div>
+    <input id="json" type="file" accept=".json,application/json" hidden>
+    <div class="divider">Или создайте план без файла</div>
+    <div class="tabs" role="group" aria-label="Способ создания плана">
+     <button data-mode="text" aria-pressed="true">${icon('pen')}Описание</button><button data-mode="room" aria-pressed="false">${icon('room')}Размеры</button><button data-mode="items" aria-pressed="false">${icon('chair')}Мебель</button>
+    </div>
+    <form>
+     <div class="prompt"><label for="text">Опишите квартиру и пожелания</label>
+      <textarea id="text" rows="3" maxlength="4000" placeholder="Студия 6 × 4 м, вход снизу, окно сверху. Хочу стол у окна и отдельную зону для сна."></textarea>
+      <div class="tools"><button type="button" id="attach">${icon('photo')}Фото или план</button><button type="button" id="voice" aria-label="Надиктовать описание" title="Надиктовать описание" ${Recognition?'':'hidden'}>${icon('mic')}Голос</button>
+       <input type="file" id="image" accept="image/jpeg,image/png,image/webp" hidden></div>
+     </div>
+     <div class="custom" hidden>
+      <div class="dimensions">${['Ширина, см','Длина, см'].map((name,i)=>`<label>${name}<input required type="number" min="200" max="1000" step="10" value="${i?450:600}"></label>`).join('')}</div>
+      <small id="explain"></small>
+      <div class="list">${catalog.map(([name,w,h,n])=>`<div><span>${name}<small>${w} × ${h} см</small></span><button type="button" aria-label="Убрать: ${name}">−</button><output>${n}</output><button type="button" aria-label="Добавить: ${name}">+</button></div>`).join('')}</div>
+     </div>
+     <small id="privacy" hidden>Для распознавания отправим описание и прикреплённое фото в DSLab. Не указывайте личные данные.</small>
+     <div id="issue" role="alert"></div><button class="primary" id="submit">Рассчитать варианты ${icon('arrow')}</button>
+    </form>
+   </div>
+  </div>
+  <div class="board">
+   <div class="legend"><span id="sheet"></span><span id="area"></span></div>
+   <div class="drawing" role="img"></div>
+   <div class="switch" role="group" aria-label="Вариант примера"><button aria-pressed="true">Без изменений</button><button aria-pressed="false">С перепланировкой</button></div>
+  </div>
+ </div></dialog>`
+ document.body.append(host)
+ const dialog=$('dialog'), drawing=$('.drawing'), dims=all('.dimensions input'), error=$('#issue'), text=$('#text'), submit=$('#submit')
+ let mode='text', sample, result, after=false, image='', speech, resizing=false, sending=false
+ const counts=all('output')
+ function choices(){return counts.flatMap((out,i)=>{
+  const [name,w,h]=catalog[i], count=Number(out.value)
+  return count?[{name,size:[w,h],count}]:[]
+ })}
+ function room(){
+  const [w,h]=dims.map(el=>el.valueAsNumber), x=10*Math.floor((w-90)/20), y=10*Math.floor((w-140)/20)
+  const items=choices().flatMap(({name,size,count})=>Array.from({length:count},()=>({name,size,required:true})))
+  return {id:'R01',name:'Моя комната',outline:[[0,0],[w,0],[w,h],[0,h]],entry:[x,0,x+90,0],windows:[[y,h,y+140,h]],walls:[],wishes:[],furniture:items.map((item,i)=>({...item,id:`F${i+1}`}))}
+ }
+ function draw(animate=true){
+  const own=mode==='room'
+  $('.switch').hidden=own||!sample
+  if(own&&dims.some(el=>!el.validity.valid)){
+   $('#sheet').textContent='Моя комната';$('#area').textContent='';drawing.textContent='Укажите размеры от 200 до 1000 см с шагом 10 см.';return
+  }
+  const a=own?room():sample
+  if(!a)return
+  const [w,h]=[0,1].map(i=>Math.max(...a.outline.map(p=>p[i])))
+  $('#sheet').textContent=(own?'Моя комната':'Пример  /  '+a.id)+'  ·  см'
+  $('#area').textContent=(w*h/10000).toLocaleString('ru')+' м²'
+  drawing.setAttribute('aria-label',`${a.name}, ${w} на ${h} см`)
+  drawing.innerHTML=plan(a,own?{}:result,!own&&after)
+  const svg=$('.drawing svg')
+  svg.setAttribute('inert','')
+  svg.classList.toggle('build',animate)
+  all('.item').forEach((el,i)=>{el.removeAttribute('tabindex');el.style.setProperty('--i',i)})
+  if(!own){
+   const zones=after?[[280,340,38.08],[740,300,24.48]]:[[175,340,23.8],[455,340,14.28],[740,185,12.96],[740,455,11.52]]
+   const light=a.windows.filter(([,y])=>!y).map(([x,,end])=>`<path d="M${x} 10h${end-x}l70 245h-${end-x}Z" fill="url(#sun)"/>`).join('')
+   $('.furn').insertAdjacentHTML('beforebegin',`<defs><linearGradient id="sun" x2="0%" y2="100%"><stop stop-color="#fffef4" stop-opacity=".84"/><stop offset="1" stop-color="#fffef4" stop-opacity="0"/></linearGradient></defs>${light}`)
+   svg.insertAdjacentHTML('beforeend',zones.map(([x,y,n])=>`<text class="zone" x="${x}" y="${y}" text-anchor="middle">${n.toLocaleString('ru')} м²</text>`).join(''))
+  }
+ }
+ async function example(){
+  const [batch,results]=await Promise.all(['../docs/Metrazh_Start_Data/batch.json','../results.json'].map(async path=>{
+   const res=await fetch(new URL(path,import.meta.url),{signal:AbortSignal.timeout(10000)})
+   if(!res.ok)throw Error();return res.json()
+  }))
+  sample=batch.apartments.find(a=>a.id==='A05');result=results.results.find(r=>r.id==='A05')
+  if(!result?.base.items||!sample)throw Error()
+  draw()
+ }
+ $('.switch').hidden=true
+ example().catch(()=>{sample=null;if(mode!=='room')drawing.textContent='Не удалось загрузить чертёж примера.'})
+ all('.switch button').forEach((b,i)=>b.onclick=()=>{
+  if(after===!!i)return
+  const previous=new Map(all('.item').map(el=>[el.getAttribute('aria-label'),getComputedStyle(el).transform]))
+  after=!!i
+  all('.switch button').forEach(el=>el.setAttribute('aria-pressed',el===b))
+  draw(false)
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches)return
+  all('.item').forEach((el,index)=>{
+   const from=previous.get(el.getAttribute('aria-label'))
+   const to=getComputedStyle(el).transform
+   if(!from||from===to)return
+   const timing={duration:after?1200:760,delay:index*(after?48:20),fill:'backwards',easing:'cubic-bezier(.36,0,.19,1)'}
+   el.animate([{transform:from},{transform:to}],timing)
+   el.querySelector('g')?.animate([{scale:'1',opacity:1},{scale:'.56',opacity:.6},{scale:'1',opacity:1}],timing)
+  })
+  all('.zone').forEach(el=>el.animate([{opacity:0},{opacity:1}],{duration:360,delay:after?1200:700,fill:'backwards'}))
+ })
+ dims.forEach(el=>el.oninput=()=>draw(false))
+ function refresh(){
+  const total=counts.reduce((sum,o)=>sum+Number(o.value),0)
+  counts.forEach(out=>{out.previousElementSibling.disabled=out.value==='0';out.nextElementSibling.disabled=total>=14})
+  submit.disabled=sending||(mode==='text'?resizing||!!speech:!total)
+  $('#privacy').hidden=mode!=='text'||(!image&&!text.value.trim())
+  $('#explain').textContent=(mode==='room'?'Вход снизу, окно сверху.':'Размер комнаты подберём по мебели.')+` Выбрано: ${total} из 14.`
+ }
+ counts.forEach(o=>{
+  o.previousElementSibling.onclick=()=>{o.value--;refresh()}
+  o.nextElementSibling.onclick=()=>{o.value++;refresh()}
+ })
+ all('.tabs button').forEach(b=>b.onclick=()=>{
+  if(mode===b.dataset.mode)return
+  mode=b.dataset.mode;error.textContent='';speech?.abort()
+  all('.tabs button').forEach(el=>el.setAttribute('aria-pressed',el===b))
+  $('.prompt').hidden=mode!=='text';$('.custom').hidden=mode==='text';$('.dimensions').hidden=mode!=='room'
+  dims.forEach(el=>el.disabled=mode!=='room')
+  refresh();draw(false)
+ })
+ text.oninput=refresh
+ refresh()
+ const attach=$('#attach'), voice=$('#voice')
+ attach.onclick=()=>{
+  if(image){image='';attach.innerHTML=icon('photo')+'Фото или план';refresh()}else $('#image').click()
+ }
+ $('#image').onchange=async e=>{
+  const file=e.target.files[0];if(!file)return
+  e.target.value='';error.textContent='';resizing=true;attach.disabled=true;refresh()
+  try{image=await shrink(file);attach.innerHTML=icon('photo')+'Убрать фото ×'}catch(err){error.textContent=err.message}
+  finally{resizing=false;attach.disabled=false;refresh()}
+ }
+ voice.onclick=()=>{
+  if(speech){speech.stop();return}
+  error.textContent='';speech=new Recognition();speech.lang='ru-RU'
+  speech.onresult=e=>{text.value=(text.value+' '+e.results[0][0].transcript).trim().slice(0,4000)}
+  speech.onerror=e=>{if(e.error!=='aborted')error.textContent='Не удалось распознать речь. Проверьте доступ к микрофону или введите текст.'}
+  speech.onend=()=>{speech=null;voice.innerHTML=icon('mic')+'Голос';voice.setAttribute('aria-label','Надиктовать описание');refresh()}
+  voice.textContent='Стоп';voice.setAttribute('aria-label','Остановить запись');refresh()
+  try{speech.start()}catch{speech.onerror({});speech.onend()}
+ }
+ async function run(action){
+  if(sending)return
+  sending=true;error.textContent='';speech?.abort();refresh()
+  try{await action()}catch(e){error.textContent=e.message||'Не удалось начать расчёт.'}
+  finally{sending=false;refresh()}
+ }
+ $('#upload').onclick=()=>$('#json').click()
+ $('#json').onchange=e=>{const file=e.target.files[0];e.target.value='';if(file)run(()=>onFile(file))}
+ $('#demo').onclick=()=>run(onDemo)
+ $('form').onsubmit=e=>{
+  e.preventDefault()
+  if(mode==='text'){
+   const value=text.value.trim()
+   if(!image&&!value){error.textContent='Опишите квартиру или прикрепите фото плана.';text.focus();return}
+   run(()=>onCreate('interpret',{...(value&&{text:value}),...(image&&{image})}))
+  }else if(mode==='room')run(()=>onCreate('solve',room()))
+  else run(()=>onCreate('generate',{furniture:choices()}))
+ }
+ dialog.oncancel=e=>e.preventDefault()
+ function show(){if(!dialog.open){dialog.showModal();dialog.scrollTop=0}}
+ function hide(){speech?.abort();dialog.close()}
+ show();return {show,hide}
+}
