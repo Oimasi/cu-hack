@@ -12,13 +12,19 @@
 <section><h1>Планировки</h1><small id="area"></small>
 <div class="view-controls"><div id="mode" role="group" aria-label="Вид квартиры"><button value="3d">3D</button><button value="plan">Чертёж</button></div>
 <button id="replay" title="Повторить сборку" aria-label="Повторить сборку" disabled><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10a9 9 0 1 1 2 8M3 4v6h6"/><path d="m10 9 5 3-5 3Z" fill="currentColor" stroke="none"/></svg></button>
+<details class="dropdown" id="wishes"><summary>Пожелания</summary><div class="pop"><div id="reports"></div></div></details>
+<details class="dropdown" id="help"><summary aria-label="Как пользоваться" title="Как пользоваться">?</summary><div class="pop help">
+ <p><b>Мебель</b> — тяните мышью или пальцем, R — повернуть.</p>
+ <p><b>Вид</b> — «3D» или «Чертёж», колесо или щипок — масштаб.</p>
+ <p><b>Прогулка</b> — WASD и мышь, Esc — выйти.</p>
+ <p><b>Правки словами</b> — напишите или скажите в поле внизу.</p>
+ <ul class="legend"><li><i></i>Несущая стена</li><li><i style="border-width:2px"></i>Перегородка</li><li><i style="border-color:var(--green)"></i>Новая перегородка</li><li><i style="border:0;border-top:3px dashed var(--red)"></i>Убираем</li></ul>
+</div></details>
 <details class="dropdown" id="display">
  <summary>Настроить</summary>
  <div id="panel"><aside><label><input checked type="checkbox" value="dim">Размеры</label><label><input checked type="checkbox" value="furn">Мебель</label><label><input checked type="checkbox" value="diff">Изменения</label></aside>
 <div class="zoom"><button id="minus" aria-label="Уменьшить">−</button><button id="fit" title="Вписать оба плана">100%</button><button id="plus" aria-label="Увеличить">+</button></div><button id="edit" disabled>Настроить квартиру</button><button id="reset" hidden disabled>Сбросить правки</button></div></details></div></section>
 <div id="error" role="alert"></div><main></main>
-<footer><span><i></i>Несущая стена</span><span><i style="border-width:2px"></i>Перегородка</span><span><i style="border-color:var(--green)"></i>Монтаж</span><span><i style="border:0;border-top:3px dashed var(--red)"></i>Демонтаж</span></footer>
 <div id="tools"><span id="hint" role="status"></span><button hidden id="rotate">↻ Повернуть на 90°</button></div>
-<div id="reports"></div>
 <dialog aria-labelledby="title"><form><div class="row"><h2 id="title">Настройки квартиры</h2><button type="button" id="close" aria-label="Закрыть">×</button></div><div id="fields"></div><div role="alert" id="formError"></div><button class="primary">Пересчитать квартиру</button></form></dialog>
 <script type="module" src="/preview/app.js"></script></html>

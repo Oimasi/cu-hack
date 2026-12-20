@@ -180,14 +180,11 @@ function assemble(fig,items,old,from,elapsed,reverse){
  fig.querySelectorAll('.new,.diff').forEach(el=>play(el,[{opacity:.12,strokeWidth:5},{opacity:1,strokeWidth:18,offset:.46},{opacity:1,strokeWidth:11}],1190+items.length*48,580))
 }
 function outcome(p,r,i,failed,total){
+ // в заголовке — только то, что требует внимания
  if(p?.reason)return 'Нет решения'
  if(!r)return failed?'Нет проверки':''
  if(!r.valid)return `Нарушений: ${r.violations.length}`
- const parts=[]
- if(r.wishes.length)parts.push(`${i?'':'пожелания '}${r.wishes.filter(w=>w.met).length} из ${r.wishes.length}`)
- if(i)parts.push(`убрать ${p.remove?.length||0}`,`поставить ${p.add?.length||0}`)
- if(p.items.length<total)parts.push(`мебель ${p.items.length} из ${total}`)
- return parts.join(' · ')
+ return ''
 }
 function render(enter=false){
  const focus=document.activeElement.closest('.item')
