@@ -233,15 +233,16 @@ function runActions(actions: Action[]) {
 // ---------- режимы 3D ----------
 async function ensure3d() {
   if (view.value !== '3d') { view.value = '3d'; await nextTick() }
+  return maq.value?.ready
 }
 async function startWalk() {
-  await ensure3d()
+  if (!await ensure3d()) return
   userPicked = true
   hud.value = { mode: 'walk', ...idle, locked: false }
   maq.value?.startWalk()
 }
 async function startTour() {
-  await ensure3d()
+  if (!await ensure3d()) return
   hud.value = { mode: 'tour', ...idle }
   maq.value?.tour()
 }
@@ -367,7 +368,7 @@ function exportAll() {
             <b>Не удалось рассчитать {{ st.id }}.</b> {{ st.error }}
           </div>
 
-          <template v-if="!hud && !topBox">
+          <template v-if="!hud && !topBox && maq?.ready">
             <div class="dock" role="toolbar" aria-label="Режимы просмотра">
               <button class="mode" @click="startTour" title="Камера сама проведёт по квартире">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18c3-7 6-10 8-10s5 3 8 10" /><circle cx="12" cy="8" r="2" /></svg>

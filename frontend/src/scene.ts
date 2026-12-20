@@ -35,7 +35,6 @@ const COLORS = {
 // оттенки досок: дуб, светлый ясень, орех, беленый дуб
 const WOODS: [number, number, number][] = [[205, 168, 120], [222, 196, 156], [176, 132, 92], [214, 204, 186]]
 const RUGS = [['#c9cfc6', '#8c9a8a'], ['#d9c9b4', '#a97c50'], ['#c7cbd6', '#7f94b8']]
-export const ROOM_TINTS = ['#ead9bd', '#dfe4dd', '#e8dccb', '#dbe1e6', '#efe3cf', '#e3ddd6', '#e6e9d8', '#eadad2']
 
 type Tween = { start: number; dur: number; update: (k: number) => void; done?: () => void }
 const easeOut = (k: number) => 1 - Math.pow(1 - k, 3)

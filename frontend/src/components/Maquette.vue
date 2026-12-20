@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { defineAsyncComponent, defineComponent, h, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Box } from '../geometry'
-import { MaquetteScene, type ScenePlans, type WalkPose, type WalkState } from '../scene'
+import type { MaquetteScene, ScenePlans, WalkPose, WalkState } from '../scene'
 import type { Apartment, Furniture, Placed, Variant } from '../types'
 
 const props = withDefaults(defineProps<{
@@ -24,7 +24,17 @@ const emit = defineEmits<{
   walkPose: [pose: WalkPose]; placeNew: [item: Furniture, placed: Placed]
   person: [x: number, y: number]; look: [on: boolean]
 }>()
-const host = ref<HTMLDivElement>()
+// Обе точки входа (старт и редактор) загружают WebGL только при показе макета.
+const MaquetteHost = defineAsyncComponent(async () => {
+  const { MaquetteScene } = await import('../scene')
+  return defineComponent(() => {
+    const host = ref<HTMLDivElement>()
+    onMounted(() => mount(new MaquetteScene(host.value!)))
+    return () => h('div', { ref: host, class: 'maquette' })
+  })
+})
+
+const ready = ref(false)
 let scene: MaquetteScene | null = null
 let lastAptId = ''
 let lastBuild = -1
@@ -45,8 +55,8 @@ function applyColors() {
   for (const [id, hex] of Object.entries(props.colors ?? {})) scene?.setItemColor(id, hex)
 }
 
-onMounted(() => {
-  scene = new MaquetteScene(host.value!)
+function mount(instance: MaquetteScene) {
+  scene = instance
   scene.onMove = p => emit('move', p)
   scene.onPlaceNew = (item, placed) => emit('placeNew', item, placed)
   scene.onWalkPose = pose => emit('walkPose', pose)
@@ -61,7 +71,8 @@ onMounted(() => {
   scene.setAutoRotate(props.autoRotate)
   load(true)
   scene.setHighlights(props.highlights, props.selected)
-})
+  ready.value = true
+}
 
 onBeforeUnmount(() => {
   scene?.stopWalk()
@@ -84,6 +95,7 @@ watch(() => props.autoRotate, v => scene?.setAutoRotate(v))
 watch(() => [props.highlights, props.selected] as const, ([h, s]) => scene?.setHighlights(h, s), { deep: true })
 
 defineExpose({
+  ready,
   screenPos: (id: string) => scene?.screenPos(id) ?? null,
   snapshot: () => scene?.snapshot() ?? '',
   replay: () => load(true),
@@ -107,7 +119,7 @@ defineExpose({
 </script>
 
 <template>
-  <div ref="host" class="maquette" />
+  <MaquetteHost />
 </template>
 
 <style scoped>

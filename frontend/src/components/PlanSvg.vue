@@ -3,8 +3,9 @@ import { computed, ref } from 'vue'
 import {
   bbox, computeRooms, fmtArea, fmtLen, footprint, outlineEdges, planViewBox, rotated, snap, solidParts, wallsFor, type Box,
 } from '../geometry'
-import { ROOM_TINTS } from '../scene'
 import type { Apartment, Placed, Plan, Variant } from '../types'
+
+const ROOM_TINTS = ['#ead9bd', '#dfe4dd', '#e8dccb', '#dbe1e6', '#efe3cf', '#e3ddd6', '#e6e9d8', '#eadad2']
 
 const props = withDefaults(defineProps<{
   apt: Apartment
