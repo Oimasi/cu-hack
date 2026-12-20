@@ -1,0 +1,31 @@
+#estimate-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;padding:8px var(--pad);background:white;border-bottom:1px solid var(--line)}
+#estimate-actions:not(:has(>:not([hidden]))){display:none}
+#estimate-open{background:#e5f3ed;color:var(--accent);border-color:#96b6aa;min-height:44px;line-height:1.35}
+#estimate-open:hover{background:#d6eee3}
+#estimate{padding:0 20px 32px;width:min(510px,100%);line-height:1.45;font-variant-numeric:tabular-nums;overscroll-behavior:contain}
+#estimate .est-head,#estimate h3,#estimate label,#estimate [data-list]>div{display:flex;align-items:center;justify-content:space-between;gap:10px}
+#estimate .est-head{position:sticky;top:0;background:white;z-index:1;padding:12px 0}
+#estimate h2{margin:0;font:26px Georgia,serif}
+#estimate h3{margin:18px 0 6px;font-size:17px}
+#estimate button{min-height:44px}
+#estimate .est-head button{font-size:23px;width:44px;padding:0}
+#estimate .est-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+#estimate .est-cards>div{background:#f4f6f4;border-radius:12px;padding:12px;display:grid;gap:6px;font-size:14px}
+#estimate .est-cards>div+div,#estimate [data-balance]{background:#e5f3ed;color:var(--accent)}
+#estimate [data-total]{font-size:18px;align-self:end}
+#estimate p{margin:8px 0;font-size:14px}
+#estimate [data-balance]{border-radius:8px;font-weight:600;padding:10px}
+#estimate details{border-block:1px solid var(--line);padding-block:6px}
+#estimate summary{cursor:pointer;padding:10px 0;color:var(--accent);font-weight:600}
+#estimate label{margin:8px 0}
+#estimate input{font-size:16px;cursor:text;min-height:44px;padding:8px;width:100%;font-weight:400}
+#estimate input:invalid:not(:placeholder-shown){border-color:var(--red)}
+#estimate label input{flex:0 0 38%}
+#estimate form{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin:12px 0}
+#estimate form input:first-child{grid-column:1/-1}
+#estimate form>.primary{position:static;margin:0;padding:9px 14px}
+#estimate [data-list]>div{border-top:1px solid var(--line);padding:6px 0;font-size:14px}
+#estimate [data-list] b{margin-left:auto}
+#estimate [data-delete]{color:#a03923}
+@media(max-width:420px){#estimate{padding-inline:12px}#estimate .est-cards>div{padding:9px;font-size:13px}}
+@media(prefers-reduced-motion:reduce){#estimate{animation:none}}

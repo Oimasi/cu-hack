@@ -6,7 +6,8 @@ const css=document.createElement('link')
 css.rel='stylesheet';css.href=new URL('./quick.css',import.meta.url);document.head.append(css)
 const bed=(name,width,height)=>[name,width,height,`<g transform="translate(28 2) scale(${width/height} 1)"><rect x="-20" width="40" height="40" rx="3" fill="#afc6bc"/><path d="M-20 14h40M-20 32h40"/><rect x="-15" y="3" width="30" height="8" rx="2"/>${width>=140?'<path d="M0 3v8"/>':''}</g>`]
 const keys='<rect x="3" y="11" width="50" height="22" rx="2" fill="#506361"/><path d="M6 20h44v10H6z"/><path stroke-width="3" d="M10 20v6m5-6v6m10-6v6m5-6v6m5-6v6m9-6v6"/>'
-const groups={
+const variants=(kind,svg,options)=>options.map(([label,w,d])=>[`${kind} ${label}`,w,d,`<g transform="translate(0 ${22-25*d/w}) scale(1 ${50*d/w})">${svg}</g>`])
+export const groups={
  'Основное':[
  ['Письменный стол',120,60,'<rect x="3" y="10" width="50" height="25" rx="3" fill="#dfbd96"/><rect x="18" y="14" width="20" height="12" rx="1" fill="#506361"/><path d="M16 28h24"/><circle cx="46" cy="18" r="4" fill="#96b386"/>'],
  ['Двуспальная кровать',160,200,'<rect x="12" y="2" width="32" height="40" rx="3" fill="#afc6bc"/><path d="M12 16h32M12 33h32"/><rect x="15" y="5" width="12" height="8" rx="2"/><rect x="29" y="5" width="12" height="8" rx="2"/>'],
@@ -23,6 +24,15 @@ const groups={
  ['Обеденный стол на двоих',80,80,'<rect x="10" y="4" width="36" height="36" rx="4" fill="#dfbd96"/><circle cx="19" cy="22" r="6"/><circle cx="37" cy="22" r="6"/>'],
  ['Журнальный стол',90,50,'<rect x="4" y="9" width="48" height="26" rx="11" fill="#c49370"/><path d="M16 12l12 4-4 14-12-4z"/><circle cx="37" cy="22" r="5"/>']
  ],
+ 'Письменные столы':variants('Письменный стол','<rect x="3" width="50" height="1" rx=".1" fill="#dfbd96" stroke-width=".04"/><path d="M16 .12h24v.4H16z" fill="#506361" stroke="none"/><path d="M20 .65h16v.18H20z" stroke="none"/>',[
+  ['мини',80,50],['для ноутбука',100,50],['с тумбой',110,60],['глубокий',120,80],['для монитора',140,70],['для черчения',180,90]
+ ]),
+ 'Обеденные столы':variants('Обеденный стол','<rect x="3" width="50" height="1" fill="#dfbd96" stroke-width=".03"/><path d="M9 .15h9v.28H9zM38 .15h9v.28H38zM9 .57h9v.28H9zM38 .57h9v.28H38z" stroke="none"/>',[
+  ['у стены',90,60],['кухонный',100,70],['на четверых',120,80],['на шестерых',160,90],['на восьмерых',200,100],['на десятерых',240,110]
+ ]),
+ 'Диваны':variants('Диван','<rect x="3" width="50" height="1" fill="#dd9e7d" stroke-width=".04"/><path d="M8 .25h40v.65H8zM28 .25v.65" fill="#f0c2aa" stroke-width=".04"/>',[
+  ['мини',120,70],['компактный',140,80],['двухместный',160,90],['с подлокотниками',180,90],['трёхместный',220,100],['модульный',260,110]
+ ]),
  'Хранение и интерьер':[
  ['Комод',100,50,'<rect x="3" y="10" width="50" height="24" rx="2" fill="#d5b08a"/><path d="M3 28h50M28 28v6M12 31h7m18 0h7"/>'],
  ['Тумба у изголовья',60,40,'<rect x="8" y="6" width="40" height="32" rx="2" fill="#dfbd96"/><path d="M8 32h40m-23 3h6"/><circle cx="20" cy="17" r="7"/>'],
@@ -73,29 +83,35 @@ export function edit(source,submit){
  const quick=document.createElement('div');quick.id='quick'
  dialog.querySelector('#quick')?.remove();fields.before(quick)
  quick.innerHTML=`<div class="quick-head"><h3>Добавить мебель</h3><span role="status"></span></div>
- <select aria-label="Категория типовых предметов">${Object.keys(groups).map(name=>`<option>${name}</option>`).join('')}</select>
- <div class="quick-list">${catalog.map(([name,width,height,svg],i)=>`<div class="quick-card">
+ <input type="search" style="width:100%;margin-bottom:8px;font-size:16px" aria-label="Поиск по мебели" placeholder="Поиск по всем группам">
+ <select aria-label="Категория типовых предметов">${Object.keys(groups).map(name=>`<option>${name}</option>`).join('')}<option>Все группы</option></select>
+ <small id="no-matches" hidden>Ничего не найдено. Ниже можно добавить свой предмет.</small>
+ <div class="quick-list" style="max-height:52dvh;overflow:auto">${catalog.map(([name,width,height,svg],i)=>`<div class="quick-card">
   <svg aria-hidden="true" viewBox="0 0 56 44" stroke="#685f54" fill="#fffcf5">${svg}</svg>
   <div>${name}<small>${width} × ${height} см</small></div>
   <div class="quantity"><button type="button" aria-label="Убрать: ${name}" data-index="${i}" data-step="-1">−</button><output>0</output><button type="button" aria-label="Добавить: ${name}" data-index="${i}" data-step="1">+</button></div>
- </div>`).join('')}</div><small>Новые предметы обязательны. Изменить это можно после расстановки.</small>`
- const category=quick.querySelector('select')
- category.onchange=update
+  </div>`).join('')}</div><button type="button" style="width:100%;font-size:15px;min-height:44px">+ Свой предмет</button><small>Новые предметы обязательны. Изменить это можно после расстановки.</small>`
+ quick.querySelector(':scope > button').onclick=()=>fields.querySelector('[data-action=add]').click()
+ const category=quick.querySelector('select'),search=quick.querySelector('input')
+ category.onchange=()=>{search.value='';update()}
+ search.oninput=()=>{category.value='Все группы';update()}
+ search.onkeydown=e=>{if(e.key==='Enter')e.preventDefault()}
  function update(){
   const count=counts.reduce((sum,n)=>sum+n,0),full=f.length+count>=14
   quick.querySelector('[role=status]').textContent=`Всего: ${f.length+count} из 14`
   Array.from(category.options).forEach(option=>{
-   const n=groups[option.value].reduce((sum,item)=>sum+counts[catalog.indexOf(item)],0)
+   const n=groups[option.value]?.reduce((sum,item)=>sum+counts[catalog.indexOf(item)],0)
    option.label=option.value+(n?` · +${n}`:'')
   })
   quick.querySelectorAll('.quick-card').forEach((card,i)=>{
-   card.hidden=!groups[category.value].includes(catalog[i])
+   card.hidden=category.value==='Все группы'?!catalog[i][0].toLowerCase().includes(search.value.trim().toLowerCase()):!groups[category.value].includes(catalog[i])
    card.classList.toggle('picked',counts[i]>0)
    card.querySelector('output').value=counts[i]
    card.querySelector('[data-step="-1"]').disabled=!counts[i]
    card.querySelector('[data-step="1"]').disabled=full
   })
-  fields.querySelector('[data-action=add]').disabled=full
+  quick.querySelector('#no-matches').hidden=!!quick.querySelector('.quick-card:not([hidden])')
+  quick.querySelector(':scope > button').disabled=fields.querySelector('[data-action=add]').disabled=full
   apply.textContent=count?`Добавить и расставить · ${count}`:'Пересчитать квартиру'
  }
  quick.onclick=({target:t})=>{

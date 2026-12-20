@@ -66,6 +66,29 @@ function undo() {
   else custom.outline.pop()
 }
 
+const editing = ref(false)
+function loadPlan({ source, origin, data }: MessageEvent) {
+  if (source !== window.parent || origin !== location.origin || editing.value || data?.type !== 'redraw:init') return
+  const { outline, entry, windows, walls } = data
+  Object.assign(custom, { outline, entry, windows, walls, closed: true })
+  name.value = data.name
+  editing.value = true
+  mode(true)
+}
+function cancelEdit(e: KeyboardEvent) {
+  if (editing.value && e.key === 'Escape') window.parent.postMessage({ type: 'redraw:cancel' }, location.origin)
+}
+onMounted(() => {
+  if (window.parent === window) return
+  window.addEventListener('message', loadPlan)
+  window.addEventListener('keydown', cancelEdit)
+  window.parent.postMessage({ type: 'redraw:ready' }, location.origin)
+})
+onUnmounted(() => {
+  window.removeEventListener('message', loadPlan)
+  window.removeEventListener('keydown', cancelEdit)
+})
+
 function done() {
   if (!free.value && sizeError.value) return
   if (origin.value) {
@@ -74,6 +97,7 @@ function done() {
   }
   const result = finishDraft(draft.value, name.value)
   if ('error' in result) error.value = result.error
+  else if (editing.value) window.parent.postMessage({ type: 'redraw:done', apt: result.apt }, location.origin)
   else emit('done', result.apt)
 }
 
@@ -309,7 +333,7 @@ const dimensions = computed(() => {
 </script>
 
 <template>
-  <section class="drawer" aria-label="Конструктор квартиры">
+  <section class="drawer" :class="{ editing }" aria-label="Конструктор квартиры">
     <div class="layout">
       <div class="settings">
         <div class="seg" role="group" aria-label="Форма квартиры">
@@ -410,13 +434,14 @@ const dimensions = computed(() => {
 
       <div class="actions">
         <p aria-live="polite" :class="{ error: error || (!free && sizeError) }">{{ (!free && sizeError) || error || hint }}</p>
-        <button type="button" class="btn btn--primary" @click="done">Готово — к мебели</button>
+        <button type="button" class="btn btn--primary" @click="done">{{ editing ? 'Готово — пересчитать' : 'Готово — к мебели' }}</button>
       </div>
     </div>
   </section>
 </template>
 
 <style scoped>
+.drawer.editing { position: fixed; inset: 0; z-index: 100; overflow: auto; padding: 16px; background: white; }
 .drawer { container-type: inline-size; min-width: 0; font-family: var(--font-ui); color: var(--ink); }
 .layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 18px 26px; align-items: start; }
 .settings, .actions { display: grid; gap: 14px; }

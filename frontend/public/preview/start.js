@@ -1,4 +1,5 @@
-import {plan,metres} from './plans.js'
+import {plan,metres,esc} from './plans.js'
+import {groups} from './editor.js'
 import {mountQuestions} from './questions.js'
 
 const icons={
@@ -11,7 +12,6 @@ const icons={
  chair:'M6 11V7q0-3 3-3h6q3 0 3 3v4M3 13a2 2 0 0 1 4 0v1h10v-1a2 2 0 0 1 4 0v5H3zM6 18v3m12-3v3'
 }
 const icon=name=>`<svg width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none" aria-hidden="true"><path d="${icons[name]}"/></svg>`
-const catalog=[['Кровать',160,200,1],['Письменный стол',120,60,1],['Шкаф',150,60,1],['Кресло',80,80,0],['Диван',200,90,0],['Тумбочка',60,40,0]]
 
 async function shrink(file){
  if(!['image/jpeg','image/webp','image/png'].includes(file.type)||file.size>25e6)throw Error('Выберите JPG, PNG или WebP до 25 МБ.')
@@ -84,13 +84,23 @@ export function mountStart({onFile,onDemo,onCreate}){
        <input type="file" id="image" multiple accept="image/jpeg,image/png,image/webp" hidden></div>
      </div>
      <div class="custom" hidden>
-      <small id="explain"></small>
-      <div class="list">${catalog.map(([name,w,h,n])=>`<div><span>${name}<small>${w} × ${h} см</small></span><button type="button" aria-label="Убрать: ${name}">−</button><output>${n}</output><button type="button" aria-label="Добавить: ${name}">+</button></div>`).join('')}</div>
+      <small id="explain" role="status"></small>
+      <div class="filters"><input type="search" placeholder="Поиск по мебели" aria-label="Поиск по мебели"><select aria-label="Группа мебели">${Object.keys(groups).map(g=>`<option>${g}</option>`).join('')}<option>Свои предметы</option><option>Все группы</option></select></div>
+      <div class="filters"><button type="button" id="picked" aria-pressed="false">Выбранное</button><button type="button" id="add-own">+ Свой предмет</button></div>
+      <div id="dimensions" hidden>
+       <input form="custom-item" required maxlength="500" aria-label="Название предмета" placeholder="Название предмета">
+       ${['Ширина','Глубина'].map(label=>`<label>${label}, см<input form="custom-item" type="number" required min="10" max="10000" step="10" value="60"></label>`).join('')}
+       <small>Шаг 10 см. Для подхода нужна сторона от 60 см.</small>
+       <button form="custom-item">Добавить в выбранное</button>
+      </div>
+      <div class="list"></div><small id="empty" hidden></small>
      </div>
      <small id="privacy" hidden>Для распознавания отправим описание и прикреплённые фото в DSLab. Не указывайте личные данные.</small>
      <div id="issue" role="alert"></div><button class="primary" id="submit">Рассчитать варианты ${icon('arrow')}</button>
     </form>
     <div class="actions"><button id="upload">${icon('upload')}Загрузить JSON</button><button id="demo">Открыть 6 примеров ${icon('arrow')}</button></div>
+    <form id="custom-item"></form>
+    <div class="business"><small>Для бизнеса</small><button>Ресторан</button><button>Шоурум</button></div>
     <input id="json" type="file" accept=".json,application/json" hidden>
    </div>
   </div>
@@ -103,11 +113,42 @@ export function mountStart({onFile,onDemo,onCreate}){
  document.body.append(host)
  const dialog=$('dialog'), drawing=$('.drawing'), error=$('#issue'), text=$('#text'), submit=$('#submit')
  let mode='text', sample, result, after=false, photos=[], speech, resizing=false, sending=false
- const counts=all('output')
- function choices(){return counts.flatMap((out,i)=>{
-  const [name,w,h]=catalog[i], count=Number(out.value)
-  return count?[{name,size:[w,h],count}]:[]
- })}
+ const catalog=Object.entries(groups).flatMap(([group,items])=>items.map(([name,w,h,svg])=>({group,name,size:[w,h],svg,count:Number(group==='Основное'&&['Письменный стол','Двуспальная кровать','Шкаф'].includes(name))})))
+ const list=$('.list'), search=$('.filters input'), category=$('.filters select'), picked=$('#picked'), dimensions=$('#dimensions')
+ const choices=()=>catalog.filter(it=>it.count).map(({name,size,count})=>({name,size,count}))
+ function addRow({name,size,svg}){
+  list.insertAdjacentHTML('beforeend',`<div><svg aria-hidden="true" viewBox="0 0 56 44" stroke="#685f54" fill="#fffcf5">${svg}</svg><span>${esc(name)}<small>${size.join(' × ')} см</small></span><button type="button" aria-label="Убрать: ${esc(name)}">−</button><output></output><button type="button" aria-label="Добавить: ${esc(name)}">+</button></div>`)
+ }
+ catalog.forEach(addRow)
+ function filter(){
+  const query=search.value.trim().toLowerCase(),selected=picked.getAttribute('aria-pressed')==='true'
+  catalog.forEach(({name,group,count},i)=>{
+   list.children[i].hidden=selected?!count:query?!name.toLowerCase().includes(query):category.value!=='Все группы'&&category.value!==group
+  })
+  $('#empty').hidden=!!list.querySelector('div:not([hidden])')
+  $('#empty').textContent=selected?'Пока ничего не выбрано.':query?'Не нашли предмет. Попробуйте другое название.':'Добавьте свой предмет с размерами.'
+ }
+ search.oninput=()=>{picked.setAttribute('aria-pressed','false');category.value='Все группы';filter()}
+ search.onkeydown=e=>{if(e.key==='Enter')e.preventDefault()}
+ category.onchange=()=>{search.value='';picked.setAttribute('aria-pressed','false');filter()}
+ picked.onclick=()=>{picked.setAttribute('aria-pressed',picked.getAttribute('aria-pressed')!=='true');filter()}
+ $('#add-own').onclick=()=>{dimensions.hidden=!dimensions.hidden;if(!dimensions.hidden)dimensions.querySelector('input').focus()}
+ const [title,width,depth]=all('#dimensions input')
+ dimensions.oninput=()=>{title.setCustomValidity('');width.setCustomValidity('')}
+ $('#custom-item').onsubmit=e=>{
+  e.preventDefault()
+  const name=title.value.trim(),size=[width.valueAsNumber,depth.valueAsNumber]
+  if(!name){title.setCustomValidity('Введите название');title.reportValidity();return}
+  if(Math.max(...size)<60){width.setCustomValidity('Хотя бы одна сторона должна быть от 60 см');width.reportValidity();return}
+  if(sending||$('#dimensions button').disabled)return
+  const existing=catalog.find(it=>it.name===name&&it.size[0]===size[0]&&it.size[1]===size[1])
+  if(existing)existing.count++
+  else{
+   const item={name,size,count:1,group:'Свои предметы',svg:'<rect x="6" y="7" width="44" height="30" rx="4" fill="#dfbd96"/>'}
+   catalog.push(item);addRow(item)
+  }
+  dimensions.hidden=true;e.target.reset();search.value='';category.value='Все группы';picked.setAttribute('aria-pressed','true');refresh()
+ }
  function draw(animate=true){
   const a=sample
   $('.switch').hidden=false
@@ -175,8 +216,14 @@ export function mountStart({onFile,onDemo,onCreate}){
  })
  function refresh(){
   builder.disabled=sending
-  const total=counts.reduce((sum,o)=>sum+Number(o.value),0)
-  counts.forEach(out=>{out.previousElementSibling.disabled=out.value==='0';out.nextElementSibling.disabled=total>=14})
+  const total=catalog.reduce((sum,it)=>sum+it.count,0)
+  catalog.forEach(({count},i)=>{
+   const row=list.children[i],out=row.querySelector('output')
+   out.value=count;row.classList.toggle('chosen',!!count)
+   out.previousElementSibling.disabled=sending||!count;out.nextElementSibling.disabled=sending||total>=14
+  })
+  $('#dimensions button').disabled=sending||total>=14
+  filter()
   $('#attach').disabled=sending||photos.length>=photoLimit
   $('#attach span').textContent=photos.length?`Фото · ${photos.length} из ${photoLimit}`:'Фото или план'
   all('.remove-photo').forEach(button=>button.disabled=sending)
@@ -184,10 +231,12 @@ export function mountStart({onFile,onDemo,onCreate}){
   $('#privacy').hidden=mode!=='text'||(!photos.length&&!text.value.trim())
   $('#explain').textContent=`Размер комнаты подберём по мебели. Выбрано: ${total} из 14.`
  }
- counts.forEach(o=>{
-  o.previousElementSibling.onclick=()=>{o.value--;refresh()}
-  o.nextElementSibling.onclick=()=>{o.value++;refresh()}
- })
+ list.onclick=({target})=>{
+  if(target.tagName!=='BUTTON'||target.disabled)return
+  const row=target.parentElement
+  catalog[Array.from(list.children).indexOf(row)].count+=target===row.lastElementChild?1:-1
+  refresh()
+ }
  all('[data-mode]').forEach(b=>b.onclick=()=>{
   if(mode===b.dataset.mode)return
   mode=b.dataset.mode;error.textContent='';speech?.abort()
@@ -369,6 +418,12 @@ export function mountStart({onFile,onDemo,onCreate}){
  $('#upload').onclick=()=>$('#json').click()
  $('#json').onchange=e=>{const file=e.target.files[0];e.target.value='';if(file)run(()=>onFile(file))}
  $('#demo').onclick=()=>run(onDemo)
+ all('.business button').forEach((button,index)=>button.onclick=async()=>{
+  try{
+   const {commercial}=await import('./commercial.js')
+   run(()=>onCreate('solve',commercial[index]))
+  }catch{error.textContent='Не удалось загрузить пример для бизнеса.'}
+ })
  const clarify=mountQuestions($,body=>run(()=>onCreate('interpret',body)))
  $('form').onsubmit=e=>{
   e.preventDefault()

@@ -14,7 +14,8 @@ FRONT_DEPTH = {'desk': 9, 'wardrobe': 8, 'sofa': SIDE}
 
 def _role(item):
     name = item['name'].casefold()
-    for role, stems in [('bed', ('кроват', 'bed')), ('wardrobe', ('шкаф', 'wardrobe')),
+    for role, stems in [('bed', ('кроват', 'тахт', 'кушетк', 'спальное место', 'bed')),
+                        ('wardrobe', ('шкаф', 'wardrobe')),
                         ('chair', ('кресл', 'armchair')), ('sofa', ('диван', 'sofa')),
                         ('shelf', ('стеллаж', 'shelf')),
                         ('plant', ('растени', 'куст', 'цветок', 'пальм', 'фикус', 'plant', 'shrub')),
@@ -76,7 +77,7 @@ class _Candidate(NamedTuple):
     sight: tuple
     contact: int
     clearance: int
-    bed_sides: int
+    approaches: tuple
 
 
 class _Floor:
@@ -235,6 +236,30 @@ class _Floor:
             mask = self.box(a, b, u, v) if a >= 0 and b >= 0 and a+u <= self.width else 0
             yield 0 if mask & ~cells else mask
 
+    def walk_length(self, free, start, end, limit):
+        reached = free & start
+        p = self.pitch
+        for distance in range(limit):
+            if reached & end:
+                return distance
+            more = reached | free & (reached << 1 | reached >> 1 | reached << p | reached >> p)
+            if more == reached:
+                break
+            reached = more
+        return limit
+
+    def routes(self, cells):
+        # Keep each walk inside this room, including both ends of a transit route.
+        free = self.starts(cells, SIDE, SIDE, self.closed)
+        openings = [self.entry, *(gate | gate << shift for gate, shift in self.gates)]
+        faces = [opening & free for opening in openings if opening & free]
+        limit = free.bit_count()
+        for i, start in enumerate(faces):
+            for end in faces[:i]:
+                distance = self.walk_length(free, start, end, limit)
+                if distance < limit:
+                    yield free, start, end, distance
+
     def candidates(self, size, wants_window, role, deadline):
         w, h = (n // STEP for n in size)
         p = self.pitch
@@ -261,6 +286,7 @@ class _Floor:
                     front = reverse >> w
             for room, cells in enumerate(self.rooms, 1):
                 anchors = starts & cells
+                routes = tuple(self.routes(cells)) if anchors and role == 'bed' and self.gates else ()
                 interior = anchors & ~edge & ~near
                 # shortcut: sample wall and interior anchors; increase sampling for tighter cases.
                 for group, limit in ((anchors & near & edge, 24), (anchors & near & ~edge, 16),
@@ -272,17 +298,17 @@ class _Floor:
                     for index in _sample(group, limit):
                         y, x = divmod(index, p)
                         lv, lh = self.wall_side
-                        across = along = 0
+                        west = east = north = south = 0
                         if h >= SIDE:
                             if x >= SIDE:
-                                across |= self.box(x - SIDE, y, 1, h - SIDE + 1) & ~(lv >> SIDE)
-                            across |= self.box(x + w, y, 1, h - SIDE + 1) & ~lv
+                                west = self.box(x - SIDE, y, 1, h - SIDE + 1) & ~(lv >> SIDE)
+                            east = self.box(x + w, y, 1, h - SIDE + 1) & ~lv
                         if w >= SIDE:
                             if y >= SIDE:
-                                along |= self.box(x, y - SIDE, w - SIDE + 1, 1) & ~(lh >> (SIDE * p))
-                            along |= self.box(x, y + h, w - SIDE + 1, 1) & ~lh
-                        access = (along | across) & self.squares
-                        bed_sides = (along if angle else across) if role == 'bed' else 0
+                                north = self.box(x, y - SIDE, w - SIDE + 1, 1) & ~(lh >> (SIDE * p))
+                            south = self.box(x, y + h, w - SIDE + 1, 1) & ~lh
+                        access = (north | south | west | east) & self.squares
+                        approaches = ()
                         if not access:
                             continue
                         blocked = self.clipped_box(x - 5, y - 5, x + w, y + h)
@@ -319,7 +345,7 @@ class _Floor:
                             left, right = self.strips(x, y, w, h, axis, SIDE, cells)
                             clearance = left | right
                             if left and right:
-                                contact += 160 if role == 'bed' else 85
+                                contact += 320 if role == 'bed' else 85
                                 if role == 'bed':
                                     # Allow a 60 cm wardrobe plus 80 cm in front of it.
                                     if angle:
@@ -330,12 +356,24 @@ class _Floor:
                                            not self.box(a, b, u, v) & ~self.blind[angle // 90] for a, b, u, v in walls):
                                         contact += 20
                         if role == 'bed':
+                            if routes:
+                                # Prefer another 30 cm beside the walker, but keep tight studios feasible.
+                                margin = SIDE // 2
+                                tight = self.clipped_box(x-SIDE+1-margin, y-SIDE+1-margin,
+                                                         x+w+margin, y+h+margin)
+                                for area, start, end, direct in routes:
+                                    wide = self.walk_length(area & ~tight, start, end, direct + SIDE)
+                                    if wide > direct:
+                                        walk = self.walk_length(area & free, start, end, wide)
+                                        contact -= 150 * (wide-direct) + 60 * (walk-direct)
                             if front & bit:
                                 contact += 270
                             elif reverse & bit:
                                 facing += 180
                                 contact += 270
+                            approaches = (north, south) if angle else (west, east)
                             if size[0] < 140:
+                                approaches = (approaches[0] | approaches[1],)
                                 sides = self.strips(x, y, w, h, not angle, SIDE, cells)
                                 clearance = next((side for side in sides if side), 0)
                                 if clearance:
@@ -355,6 +393,7 @@ class _Floor:
                                 gap = max(a - x - w, x - u, b - y - h, y - v, 0)
                                 contact -= max(0, 9 - gap) * (30 if role == 'bed' else 5)
                         if role == 'wardrobe':
+                            approaches = ((south, west, north, east)[facing // 90],)
                             backs = touches[:2] if angle else touches[2:]
                             if (backs[0] | backs[1]) & bit:
                                 contact += 40
@@ -363,7 +402,7 @@ class _Floor:
                                 gap = max(a - x - w, x - u, b - y - h, y - v, 0)
                                 contact -= max(0, 7 - gap) * 24
                         yield _Candidate(x, y, facing, room, self.box(x, y, w, h),
-                                         blocked, access, gates, sight, contact, clearance, bed_sides)
+                                         blocked, access, gates, sight, contact, clearance, approaches)
 
     def reachable(self, free, chosen):
         reached = free & self.entry
@@ -421,7 +460,7 @@ def place(apartment: dict, variant: str, changes: dict, deadline: float, validat
     privacy = [0]
     for cells in floor.rooms:
         doors = sum(bool(cells & (gate | (gate << shift))) for gate, shift in floor.gates)
-        privacy.append(-320 * bool(cells & floor.entry) - 180 * max(0, doors - 1)
+        privacy.append(-320 * bool(cells & floor.entry) - 720 * max(0, doors - 1)
                        - 90 * (not cells & floor.daylight) - 45 * (cells.bit_count() < 800))
 
     def snapshot(state):
@@ -602,10 +641,11 @@ def place(apartment: dict, variant: str, changes: dict, deadline: float, validat
                 break
             reached = floor.reachable(state.free, state.chosen)
             if reached:
-                if any(c and c.bed_sides and (not c.bed_sides & reached
-                       or c.access & state.free & ~reached) for c in state.chosen):
+                # Empty floor beside furniture can still be cut off from the entrance.
+                missing = sum(not edge & reached for c in state.chosen if c for edge in c.approaches)
+                if missing:
                     a, b, q, d = state.rank
-                    state = state._replace(rank=(a, b, q-100, d))
+                    state = state._replace(rank=(a, b, q - 300 * missing, d))
                 beam.append(state)
                 if len(beam) == BEAM:
                     break

@@ -6,6 +6,9 @@ import {setupView} from './view.js'
 import {mobile} from './mobile.js'
 import {setupProduct} from './product.js'
 import {setupCommand} from './command.js'
+import {updateEstimate} from './estimate.js'
+import {updateProposal} from './proposal.js'
+import {updateRedraw} from './redraw.js'
 
 const $=s=>document.querySelector(s), variants=['base','remodel'], names=['Без перепланировки','Перепланировка']
 let jobs=[],active,controller,selected,zoom=100,drag,busy=false
@@ -251,6 +254,13 @@ function tools(){
  if(drag)return
  view.sync(phone.variant(),selected)
  command.update(active)
+ updateEstimate(active)
+ updateProposal(active)
+ const editingJob=active
+ updateRedraw(active,async file=>{
+  const [apartment]=JSON.parse(await file.text()).apartments
+  if(active===editingJob&&!busy)await run([editingJob],apartment)
+ })
  const data=current()
  for(const input of document.querySelectorAll('.wall-color input')){
   input.disabled=!active?.work||!!active.live

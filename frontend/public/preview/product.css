@@ -43,6 +43,21 @@ main>.product-bar{max-width:calc(50% - 12px)}
 .product-card{display:grid;grid-template-columns:84px minmax(0,1fr) auto;align-items:center;gap:6px 12px}
 .product-card+.product-card{border-top:1px solid var(--line);margin-top:10px;padding-top:10px}
 .product-card img{width:100%;height:84px;object-fit:contain;border-radius:8px}
+.product-card b,.product-card small,.market-info{overflow-wrap:anywhere}
+.product-card img[hidden]+div{grid-column:1/3}
+.market{margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+.market form,.market-size,.market-info{display:flex;align-items:end;gap:8px}
+.market label:not([hidden]){display:block;flex:1;min-width:0;font:600 13px/1.4 'Segoe UI',sans-serif;color:var(--pine)}
+.market [hidden]{display:none}
+.market input{display:block;width:100%;box-sizing:border-box;font:16px 'Segoe UI',sans-serif;border:1px solid #aac5be;border-radius:9px;padding:7px;margin-top:3px;height:40px;color:var(--ink)}
+.market button{min-height:40px}
+.market form.market-review{display:grid;align-items:stretch;margin-top:10px}
+.market-info{align-items:center}
+.market-info img{width:72px;height:68px;object-fit:contain;border-radius:8px}
+.market-info a{color:var(--pine);text-underline-offset:3px}
+.market small{display:block;color:var(--muted);font-size:13px}
+.market:has(.market-review)+div{display:none}
+main .product-body:has(.market-review),#apartment3d .product-body:has(.market-review){max-height:min(398px,45dvh)}
 .product-card>div:first-of-type{grid-column:2}
 .product-card>div:last-of-type{display:grid;text-align:center}
 .product-card>small{grid-column:1/-1;color:var(--muted);background:#f6f6ef;padding:5px 8px;border-radius:6px}

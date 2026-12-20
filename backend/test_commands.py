@@ -1,3 +1,6 @@
+import json
+
+import pytest
 from fastapi.testclient import TestClient
 
 import interpret
@@ -12,6 +15,41 @@ def example():
                     furniture=[dict(id='B',name='Кровать',size=[160,200],required=True),
                                dict(id='S',name='Диван',size=[180,90],required=True)]),
                 plan=dict(items=[dict(id='B',x=80,y=300,angle=180),dict(id='S',x=700,y=0,angle=0)]))
+
+
+@pytest.mark.parametrize('path', ['/api/edit', '/api/command'])
+@pytest.mark.parametrize('variant', ['base', 'remodel'])
+def test_redesign_current_plan(monkeypatch, path, variant):
+    body = dict(example(), variant=variant, text='мне не нравится, переделай')
+    if variant == 'remodel':
+        wall = body['apartment']['walls'][0]
+        wall['load_bearing'] = False
+        body['plan'].update(remove=['w'], add=[dict(line=wall['line'], door=[350,200,350,290])])
+    body['apartment']['wishes'] = [dict(id='w', type='separate', items=['B', 'S'])]
+
+    def request(source, prompt, **kw):
+        assert 'redesign' in prompt and json.loads(source.text)['text'] == body['text']
+        return dict(action='redesign')
+
+    monkeypatch.setattr(interpret, '_request', request)
+    for _ in range(3):
+        data = TestClient(app).post(path, json=body).json()
+        assert data['report']['valid'] and data['report']['wishes'][0]['met']
+        new = data['plan']
+        assert new == dict(body['plan'], items=new['items'])
+        assert [p['id'] for p in new['items']] == ['B', 'S']
+        assert any(abs(a['x']-b['x']) + abs(a['y']-b['y']) >= 60
+                   for a, b in zip(body['plan']['items'], new['items']))
+        body['plan'] = new
+
+
+def test_no_fake_redesign(monkeypatch):
+    body = example()
+    body['apartment'].update(outline=[[0,0],[200,0],[200,260],[0,260]], walls=[], windows=[],
+                             furniture=[dict(id='B', name='Кровать', size=[200,200], required=True)])
+    body['plan']['items'] = [dict(id='B', x=0, y=60, angle=180)]
+    result = send(monkeypatch, body, 'redesign').json()
+    assert not result['plan'] and not result['report'] and 'не изменён' in result['message']
 
 
 def test_common_room(monkeypatch):
@@ -30,3 +68,83 @@ def test_reject_invented_move(monkeypatch):
     for intent in [dict(action='common',item=42), dict(action='common',item=1,x=900)]:
         monkeypatch.setattr(interpret, '_request', lambda *a, **kw: intent)
         assert TestClient(app).post('/api/edit', json=example()).status_code == 502
+
+
+def send(monkeypatch, body, action, **fields):
+    def request(source, prompt, *, timeout, tokens):
+        assert timeout == 20 and len(source.text) <= 4000
+        assert len(json.loads(source.text)['furniture']) == len(body['apartment']['furniture'])
+        return dict(action=action, **fields)
+    monkeypatch.setattr(interpret, '_request', request)
+    return TestClient(app).post('/api/command', json=body)
+
+
+def test_large_room_without_sofa(monkeypatch):
+    body = example()
+    body['apartment']['furniture'].pop()
+    body['plan']['items'].pop()
+    result = send(monkeypatch, body, 'common', item=1).json()
+    assert result['plan']['items'][0]['x'] >= 350 and 'больш' in result['message']
+    body['plan'] = result['plan']
+    again = send(monkeypatch, body, 'common', item=1).json()
+    assert not again['plan'] and 'уже' in again['message']
+
+
+@pytest.mark.parametrize('action,dx,dy', [('right',10,0), ('left',-10,0), ('up',0,10), ('down',0,-10)])
+def test_shift(monkeypatch, action, dx, dy):
+    body = example()
+    bed = body['plan']['items'][0]
+    bed['y'] = 250
+    result = send(monkeypatch, body, action, item=1).json()
+    assert result['plan']['items'][0] == dict(bed, x=80+dx, y=250+dy)
+    bed['y'] = 300
+    assert not send(monkeypatch, body, 'up', item=1).json()['plan']
+
+
+def test_wall_and_rotation(monkeypatch):
+    body = example()
+    assert not send(monkeypatch, body, 'wall', item=1).json()['plan']
+    bed = body['plan']['items'][0]
+    bed['y'] = 230
+    assert send(monkeypatch, body, 'rotate', item=1).json()['plan']['items'][0] == dict(bed, angle=270)
+    result = send(monkeypatch, body, 'wall', item=1).json()
+    body['plan'] = result['plan']
+    assert result['report']['valid'] and not send(monkeypatch, body, 'wall', item=1).json()['plan']
+    body['plan']['items'][1]['y'] = 410
+    assert not send(monkeypatch, body, 'rotate', item=2).json()['plan']
+
+
+def test_window(monkeypatch):
+    body = example()
+    body['apartment']['wishes'] = [dict(id='w', type='near_window', items=['B'])]
+    result = send(monkeypatch, body, 'window', item=1).json()
+    assert result['report']['wishes'][0]['met']
+    body['plan'] = result['plan']
+    assert not send(monkeypatch, body, 'window', item=1).json()['plan']
+    body = example()
+    body['plan']['items'][1].update(x=600, y=470)
+    body['apartment']['furniture'][1]['size'] = [200,30]
+    assert TestClient(app).post('/api/validate', json={k:v for k,v in body.items() if k != 'text'}).json()['valid']
+    assert not send(monkeypatch, body, 'window', item=1).json()['plan']
+
+
+def test_long_prompt(monkeypatch):
+    body = example()
+    body['text'] = '"' * 800
+    body['apartment']['furniture'] = [dict(id=str(i)+'\\'*490, name='"'*500, size=[60,60], required=False)
+                                      for i in range(14)]
+    assert send(monkeypatch, body, 'ask', message='Куда?').json()['message'] == 'Куда?'
+
+
+def test_studio_guard(monkeypatch):
+    body = example()
+    for command in ['убери кровать', 'добавь диван затем убери кровать', 'удали всё', 'пересчитай\rубери шкаф']:
+        assert send(monkeypatch, body, 'studio', command=command).status_code == 502
+    assert send(monkeypatch, body, 'rotate', item=1, command='убери шкаф').status_code == 502
+    body['text'] = 'добавь диван'
+    assert send(monkeypatch, body, 'studio', command=body['text']).json()['commands'] == [body['text']]
+    assert TestClient(app).post('/api/edit', json=body).status_code == 502
+    body['text'] = 'не убери диван'
+    assert send(monkeypatch, body, 'studio', command='убери диван').status_code == 502
+    assert send(monkeypatch, body, 'near', item=1, target=1).status_code == 502
+    assert 'изменён' in send(monkeypatch, body, 'ask', message='Готово!').json()['message']

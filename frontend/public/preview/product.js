@@ -1,4 +1,5 @@
 import {meetingKind} from './plans.js'
+import {market,priceLabel,modelNote} from './market.js'
 const css=document.createElement('link')
 css.rel='stylesheet'
 css.href=new URL('./product.css',import.meta.url).href
@@ -43,7 +44,7 @@ export function setupProduct({onColor,onReplace,onClose}){
  </div><div class="product-fold"><div><div class="product-body" aria-live="polite"></div></div></div>`
  const [title,color,models,close]=root.querySelectorAll('button')
  const body=root.querySelector('.product-body')
- let item,kind,hex,selected,active,catalog,failed=false
+ let item,kind,hex,selected,active,catalog,draft,failed=false
 
  function summary(){
   const name=selected?.name||item.name
@@ -55,7 +56,7 @@ export function setupProduct({onColor,onReplace,onClose}){
  function finishes(){
   const [material,palette]=kind==='bed'?['Текстиль',cloth]:['chair','sofa'].includes(kind)?['Обивка',cloth]:
    kind==='conference'||/пианино|фортепиано|растени|горшке/i.test(item.name)?['Покрытие',enamel]:['Дерево',wood]
-  const original=selected?.hex.toLowerCase()
+  const original=selected?.hex?.toLowerCase()
   const tools=document.createElement('div')
   tools.className='finish-tools'
   tools.innerHTML='<span></span><label><input type="color">Свой</label><button>Исходный</button>'
@@ -88,7 +89,7 @@ export function setupProduct({onColor,onReplace,onClose}){
   body.append(row,tools)
   if(selected){
    const note=document.createElement('small')
-   note.textContent='Цвет на плане для примера. В магазине: '+selected.color+'.'
+   note.textContent=selected.imported?modelNote:'Цвет на плане для примера. В магазине: '+selected.color+'.'
    body.append(note)
   }
  }
@@ -99,10 +100,11 @@ export function setupProduct({onColor,onReplace,onClose}){
    <div><button class="primary">Применить</button><a target="_blank" rel="noopener noreferrer">В магазин ↗</a></div>`
   const [photo,info,actions]=row.children
   photo.onerror=()=>photo.hidden=true
-  photo.src=new URL(p.image,import.meta.url).href
+  if(p.image&&safeURL(p.image,p.imported?undefined:import.meta.url))photo.src=new URL(p.image,import.meta.url).href
+  else photo.hidden=true
   info.children[0].textContent=p===selected?p.name:`Вариант замены: ${p.name}`
-  info.children[1].textContent=`${measure(p.size)} · ${p.color}`
-  info.children[2].textContent=`${p.shop} · арт. ${p.sku}`
+  info.children[1].textContent=p.imported?`${measure([p.width,p.depth,p.height].filter(Boolean))} · ${priceLabel(p)}`:`${measure(p.size)} · ${p.color}`
+  info.children[2].textContent=p.shop+(p.sku?` · арт. ${p.sku}`:'')
   const [apply,link]=actions.children
   link.href=p.url
   link.setAttribute('aria-label',`В магазин: ${p.name}, ${p.shop}`)
@@ -119,15 +121,16 @@ export function setupProduct({onColor,onReplace,onClose}){
    models.focus({preventScroll:true})
    onReplace(p)
   }
-  if(p===selected&&hex!==p.hex.toLowerCase()){
+  if(p.imported||p===selected&&hex!==p.hex.toLowerCase()){
    const note=document.createElement('small')
-   note.textContent=`На плане другой оттенок. В магазине: ${p.color}.`
+   note.textContent=p.imported?modelNote:`На плане другой оттенок. В магазине: ${p.color}.`
    row.append(note)
   }
   return row
  }
  function render(){
   if(!active)return
+  if(active===models&&draft?.parentElement===body)return renderCatalog(body.lastChild)
   body.replaceChildren()
   body.scrollTop=0
   if(active===color)return finishes()
@@ -136,16 +139,28 @@ export function setupProduct({onColor,onReplace,onClose}){
    body.textContent='Предмет из плана. Модель магазина не выбрана.'
    return
   }
+  const list=document.createElement('div')
+  draft??=market(p=>{
+   draft=null
+   expand(null)
+   models.focus({preventScroll:true})
+   onReplace({...p,kind,hex,color:hex||null})
+  })
+  body.append(draft,list)
+  renderCatalog(list)
+ }
+ function renderCatalog(list){
+  list.replaceChildren()
   if(failed){
    const retry=document.createElement('button')
    retry.textContent='Повторить'
    retry.onclick=request
-   return body.append('Не удалось загрузить каталог. ',retry)
+   return list.append('Не удалось загрузить каталог. ',retry)
   }
-  if(!catalog&&kind){body.textContent='Загружаем модели…';return}
+  if(!catalog&&kind){list.textContent='Загружаем модели…';return}
   const choices=catalog?.filter(p=>p.kind===kind&&p!==selected)||[]
-  if(!choices.length)body.textContent=selected?'Других моделей в каталоге нет.':'Для этого предмета нет подходящей модели в каталоге.'
-  else body.append(...choices.map(card))
+  if(!choices.length)list.textContent=selected?'Других моделей в каталоге нет.':'Для этого предмета нет подходящей модели в каталоге.'
+  else list.append(...choices.map(card))
  }
  function expand(button){
   active=button
@@ -155,8 +170,8 @@ export function setupProduct({onColor,onReplace,onClose}){
   render()
  }
  function sync(){
-  selected=catalog?.find(p=>p.kind===kind&&p.id===item.productId&&p.size.every((n,i)=>n===item.size[i]))
-  hex=item.hex||selected?.hex.toLowerCase()
+  selected=item.product?.imported&&safeURL(item.product.url)?item.product:catalog?.find(p=>p.kind===kind&&p.id===item.product?.id&&p.size.every((n,i)=>n===item.size[i]))
+  hex=item.hex||selected?.hex?.toLowerCase()
   summary()
  }
  let pending=false
@@ -174,11 +189,13 @@ export function setupProduct({onColor,onReplace,onClose}){
  function show(data,appearance,container){
   if(container===document.body)container=document.querySelector('main')
   const same=root.parentElement===container&&item?.id===data.id
-  item={...data,productId:appearance?.product?.id,hex:isHex(appearance?.hex)?appearance.hex.toLowerCase():undefined}
+  item={...data,product:appearance?.product,hex:isHex(appearance?.hex)?appearance.hex.toLowerCase():undefined}
   const special=meetingKind(item.name)
   kind=special==='officeChair'?'chair':special||kinds.find(([pattern,k])=>pattern.test(item.name)&&(k!=='desk'||/стол/i.test(item.name)))?.[1]
   sync()
   if(!same){
+   draft=null
+   body.replaceChildren()
    expand(null)
    container.append(root)
    const chosen=container.querySelector('.chosen')?.getBoundingClientRect()
@@ -187,11 +204,11 @@ export function setupProduct({onColor,onReplace,onClose}){
   }else if(active!==color)render()
   if(kind&&!catalog&&!failed)request()
  }
- function hide(){root.remove();expand(null);body.replaceChildren()}
+ function hide(){draft=null;root.remove();expand(null);body.replaceChildren()}
  for(const b of [title,color,models])b.onclick=()=>expand(active===b?null:b)
  close.onclick=()=>{hide();onClose()}
  root.onkeydown=e=>{
-  if(e.key!=='Escape')return
+  if(e.key!=='Escape'){if(e.target.matches('input'))e.stopPropagation();return}
   e.preventDefault()
   e.stopPropagation()
   if(active){active.focus();expand(null)}else close.click()

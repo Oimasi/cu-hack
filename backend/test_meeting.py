@@ -59,5 +59,16 @@ def test_decline():
     apt['furniture'][0]['name'] = 'Рабочий стол'
     assert arrange_group(apt, 'base', {}, monotonic() + 0.1) is None
     apt = room()
-    apt['furniture'][1]['name'] = 'Шкаф'
+    apt['furniture'][1]['name'] = 'Конференц-стол'
     assert arrange_group(apt, 'base', {}, monotonic() + 0.1) is None
+
+
+def test_generic_meeting_table_with_extra_furniture():
+    apt = room(750, 550, (320, 140))
+    apt['name'] = 'Зал совещаний'
+    apt['furniture'][0]['name'] = 'Большой стол'
+    apt['furniture'].append(dict(id='s', name='Шкаф', size=[100, 50], required=True))
+    plan = arrange_group(apt, 'base', {}, monotonic() + 0.12)
+    assert plan and geometry.validate(apt, 'base', plan)['valid']
+    assert len(plan['items']) == 10
+    assert plan['items'][0] == dict(id='t', x=210, y=200, angle=0)

@@ -1,6 +1,7 @@
 from time import monotonic
 
 from geometry import validate
+from meeting import arrange_group, identify_group
 
 
 PHOTO_PROMPT = '''
@@ -16,6 +17,29 @@ X вправо, Y вверх. angle 0/90/180/270: фасад вверх/влев
 
 _SHIFTS = sorted(((x, y) for x in range(-100, 101, 10) for y in range(-100, 101, 10)),
                  key=lambda d: d[0] ** 2 + d[1] ** 2)
+
+
+def _together(table, chairs, positions, catalog):
+    def box(key):
+        p = positions[key]
+        w, h = catalog[key]['size']
+        if p['angle'] % 180:
+            w, h = h, w
+        return p['x'], p['y'], p['x'] + w, p['y'] + h
+
+    if table not in positions or not positions.keys() >= set(chairs):
+        return False
+    left, bottom, right, top = box(table)
+    sides = set()
+    for key in chairs:
+        x, y, u, v = box(key)
+        angle = positions[key]['angle']
+        gap = {0: bottom-v, 90: x-right, 180: y-top, 270: left-u}[angle]
+        aligned = left < u and x < right if angle % 180 == 0 else bottom < v and y < top
+        if not aligned or not 0 <= gap <= 60:
+            return False
+        sides.add(angle)
+    return len(sides) >= 2
 
 
 def preserve(apt: dict, placements: object, solution: dict) -> list[str]:
@@ -49,6 +73,23 @@ def preserve(apt: dict, placements: object, solution: dict) -> list[str]:
         return dict(p, x=round(p['x'] / 10) * 10, y=round(p['y'] / 10) * 10)
 
     start = {k: snap(p) for k, p in targets.items()}
+    group = identify_group(apt)
+    if group and group[2]:
+        table, chairs, _ = group
+        if not (_together(table, chairs, start, catalog) and
+                validate(apt, 'base', {'items': list(start.values())})['valid']):
+            plan = ({'items': list(original.values())} if _together(table, chairs, original, catalog)
+                    else arrange_group(apt, 'base', {}, deadline))
+            if plan:
+                for i, p in enumerate(plan['items']):
+                    key = p['id']
+                    if key != table and key not in chairs and key in start:
+                        plan['items'][i] = start[key]
+                        if not validate(apt, 'base', plan)['valid']:
+                            plan['items'][i] = p
+                solution['result']['base'] = plan
+                solution['reports']['base'] = validate(apt, 'base', plan)
+                return ['Координаты по фото неточны. Стулья расставлены вокруг общего стола с проверкой проходов.']
     best = None
     visited = set()
 

@@ -1,0 +1,60 @@
+import pytest
+
+import interpret
+from planning import solve_apartment
+
+
+def extract(monkeypatch, placements, view='perspective', furniture=None):
+    response = dict(name='Комната', outline=[[0, 0], [500, 0], [500, 400], [0, 400]],
+                    entry=[200, 0, 290, 0], windows=[], walls=[], wishes=[],
+                    furniture=furniture or [dict(id='A', name='Шкаф', size=[120, 60], required=True)],
+                    placements=placements)
+    if view:
+        response['view'] = view
+    monkeypatch.setattr(interpret, '_request', lambda *args, **kwargs: response)
+    return interpret.extract_with_warnings(interpret.Description(image='data:image/jpeg;base64,/9j/'))
+
+
+@pytest.mark.parametrize('wall,x,y,angle', [('left', 0, 40, 270), ('right', 440, 40, 90),
+                                          ('top', 40, 340, 180), ('bottom', 40, 0, 0)])
+def test_back_and_offset_override_valid_but_wrong_position(monkeypatch, wall, x, y, angle):
+    scene = extract(monkeypatch, [dict(id='A', x=200, y=180, angle=0, back=wall, offset=40)])
+    assert scene.placements == [dict(id='A', x=x, y=y, angle=angle)]
+    assert scene.warnings
+
+
+@pytest.mark.parametrize('view', ['plan', None])
+def test_plan_and_legacy_unchanged(monkeypatch, view):
+    items = [dict(id='A', x=200, y=180, angle=0)]
+    scene = extract(monkeypatch, items, view)
+    assert scene.placements == items and not scene.warnings
+
+
+def test_keep_freestanding_sofa(monkeypatch):
+    sofa = dict(id='A', name='Диван', size=[200, 90], required=True)
+    scene = extract(monkeypatch, [dict(id='A', x=150, y=170, angle=180, back='free')], furniture=[sofa])
+    assert scene.placements == [dict(id='A', x=150, y=170, angle=180)]
+
+
+def test_two_views_one_bed_and_wardrobe(monkeypatch):
+    furniture = [dict(id='A', name='Кровать', size=[140, 200], required=True),
+                 dict(id='B', name='Шкаф', size=[120, 60], required=True)]
+    bed = dict(id='A', x=0, y=0, angle=0, back='left', offset=260)
+    wardrobe = dict(id='B', x=300, y=150, angle=0, back='right', offset=10)
+    scene = extract(monkeypatch, [bed, bed, wardrobe], furniture=furniture)
+    solution = solve_apartment(scene.apartment, photo=scene.placements)
+    assert solution['reports']['base']['valid']
+    assert solution['result']['base']['items'] == [dict(id='A', x=0, y=260, angle=270),
+                                                  dict(id='B', x=440, y=10, angle=90)]
+    assert not extract(monkeypatch, [bed, dict(wardrobe, back='left', offset=260)],
+                       furniture=furniture).placements
+
+
+@pytest.mark.parametrize('bad', [dict(back='unknown'), dict(back='left', offset=900),
+                                dict(back=[], offset=True), dict(back='free', y=340)])
+def test_unreliable_photo_uses_solver(monkeypatch, bad):
+    scene = extract(monkeypatch, [dict(dict(id='A', x=170, y=150, angle=0), **bad)])
+    assert scene.placements == [] and any('расстановк' in w for w in scene.warnings)
+    solution = solve_apartment(scene.apartment, photo=scene.placements)
+    assert solution['reports']['base']['valid']
+    assert solution['result']['base']['items'][0]['id'] == 'A'
