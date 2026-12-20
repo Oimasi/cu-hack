@@ -1,4 +1,4 @@
-import { bbox, computeRooms, GRID, pointInPolygon, roomAt, signedArea, snap, wallsFor } from './geometry.ts'
+import { bbox, computeRooms, GRID, outlineEdges, pointInPolygon, roomAt, signedArea, snap, wallsFor } from './geometry.ts'
 import type { Apartment, Pt, Seg, Wall } from './types'
 
 export interface Draft {
@@ -161,4 +161,147 @@ export function reshape(d: Draft, outline: Pt[]): Draft {
     return { ...w, line, door: w.door && opening(line, lengthOf(w.door)) }
   })
   return { ...d, outline, entry: d.entry && follow(d.entry), windows: d.windows.map(follow), walls }
+}
+
+export type Shape = 'rectangle' | 'corner' | 'niche'
+export interface Dimensions {
+  shape: Shape
+  width: number
+  depth: number
+  cutWidth: number
+  cutDepth: number
+}
+
+export function templateOutline({ shape, width: w, depth: h, cutWidth, cutDepth: y }: Dimensions): Pt[] {
+  if (shape === 'rectangle') return rectangle(w, h)
+  const left = shape === 'corner' ? w - cutWidth : snap((w - cutWidth) / 2)
+  const right = left + cutWidth
+  const points: Pt[] = [[0, 0], [left, 0], [left, y], [right, y]]
+  if (shape === 'niche') points.push([right, 0], [w, 0])
+  return [...points, [w, h], [0, h]]
+}
+
+// Не заменяем произвольный контур похожим шаблоном при смене режима.
+export function templateSize(outline: Pt[]): Dimensions | undefined {
+  if (![4, 6, 8].includes(outline.length)) return
+  const { w: width, h: depth } = bbox(outline)
+  const shape: Shape = outline.length === 4 ? 'rectangle' : outline.length === 6 ? 'corner' : 'niche'
+  const cutWidth = shape === 'rectangle' ? snap(width / 3) : outline[3][0] - outline[1][0]
+  const cutDepth = shape === 'rectangle' ? snap(depth * .4) : outline[2][1]
+  if (width < 200 || depth < 200) return
+  if (shape !== 'rectangle' && (cutDepth < 120 || depth - cutDepth < 240 ||
+    cutWidth < 120 || width - cutWidth < (shape === 'corner' ? 160 : 320))) return
+  const size = { shape, width, depth, cutWidth, cutDepth }
+  const points = templateOutline(size)
+  if (points.length === outline.length && points.every(([x, y], i) => x === outline[i][0] && y === outline[i][1])) return size
+}
+
+// Первая стена делит длинную сторону. Следующие отделяют комнаты по бокам.
+// В месте выреза стена заканчивается на наружной границе, а не внутри ниши.
+export function roomWalls(size: Dimensions, count: number, positions: number[] = []): Draft['walls'] {
+  if (count === 1) return []
+  const { shape, width, depth, cutWidth } = size
+  const rotate = shape === 'rectangle' && depth > width
+  const [w, h] = rotate ? [depth, width] : [width, depth]
+  const cut = shape === 'rectangle' ? 0 : size.cutDepth
+  const left = shape === 'corner' ? w - cutWidth : snap((w - cutWidth) / 2)
+  const right = left + cutWidth
+  const x = positions[0] ?? (shape === 'corner' ? left : snap(w / 2))
+  const base = cut && x >= left && x <= right ? cut : 0
+  const a = positions[1] ?? (cut || snap(h / 2))
+  const b = positions[2] ?? (shape === 'niche' ? cut : snap((h + cut) / 2))
+  const lines: Seg[] = [[x, base, x, h]]
+  if (count >= 3) lines.push([0, a, cut && a <= cut ? Math.min(left, x) : x, a])
+  if (count >= 4) lines.push([cut && b <= cut ? Math.max(right, x) : x, b, w, b])
+
+  // Ставим дверь в самом длинном свободном участке между примыканиями.
+  const joins = [base, ...lines.slice(1).filter(s => s[0] === x || s[2] === x).map(s => s[1]), h].sort((a, b) => a - b)
+  let gap: Seg = [x, base, x, base]
+  for (let i = 1; i < joins.length; i++) {
+    if (joins[i] - joins[i - 1] > lengthOf(gap)) gap = [x, joins[i - 1], x, joins[i]]
+  }
+  const orient = ([x, y, u, v]: Seg): Seg => rotate ? [y, x, v, u] : [x, y, u, v]
+  return lines.map((line, i) => {
+    const space = i ? line : gap
+    const door = opening(space, lengthOf(space) >= 110 ? 90 : 80)
+    return { line: orient(line), door: orient(door), load_bearing: false }
+  })
+}
+
+export function wallPositions(walls: Draft['walls']) {
+  return walls.map(({ line }) => line[vertical(line) ? 0 : 1])
+}
+
+export function movePartition(d: Draft, size: Dimensions, index: number, position: number): Draft | undefined {
+  const positions = wallPositions(d.walls)
+  positions[index] = snap(position)
+  const walls = roomWalls(size, d.walls.length + 1, positions)
+  const { width, depth, shape, cutDepth } = size
+  const rotated = shape === 'rectangle' && depth > width
+  const [w, h] = rotated ? [depth, width] : [width, depth]
+  const [x, a, b] = positions
+  // Оставляем место для прохода и не даём стене перескочить через вырез.
+  if (x < 100 || x > w - 100 || [a, b].some(y => y < 90 || y > h - 90)) return
+  if (shape === 'corner' && b !== undefined && b < cutDepth + 90) return
+  if (shape === 'niche' && (x < d.outline[1][0] || x > d.outline[3][0])) return
+  walls.forEach((wall, i) => { wall.load_bearing = d.walls[i].load_bearing })
+  const next = { ...d, walls }
+  if (!fixturesError(next) && draftRooms(next).rooms.length === walls.length + 1) return next
+}
+
+export type Fixture = 'entry' | 'window'
+
+// Ищем ближайшее место на выбранной стене, обходя перегородки и другие окна.
+export function placeFixture(d: Draft, kind: Fixture, line: Seg, point: Pt, width = kind === 'entry' ? 90 : 140) {
+  const axis = vertical(line) ? 1 : 0
+  const start = opening(line, width, point)[axis]
+  for (let offset = 0; offset <= lengthOf(line) - width; offset += GRID) {
+    for (const n of offset ? [start - offset, start + offset] : [start]) {
+      if (n < line[axis] || n + width > line[axis + 2]) continue
+      const s: Seg = vertical(line) ? [line[0], n, line[0], n + width] : [n, line[1], n + width, line[1]]
+      const next = kind === 'entry' ? { ...d, entry: s } : { ...d, windows: [...d.windows, s] }
+      if (!fixturesError(next)) return next
+    }
+  }
+}
+
+export function toggleFixture(d: Draft, kind: Fixture, line: Seg, point: Pt) {
+  const axis = vertical(line) ? 1 : 0
+  const hit = (s: Seg) => contains(line, s) && point[axis] >= s[axis] - GRID && point[axis] <= s[axis + 2] + GRID
+  if (kind === 'entry' && d.entry && hit(d.entry)) return { ...d, entry: null }
+  if (kind === 'window' && d.windows.some(hit)) return { ...d, windows: d.windows.filter(s => !hit(s)) }
+  const next = placeFixture(d, kind, line, point)
+  // Повторное нажатие в ту же точку должно найти добавленный проём.
+  if (next && hit(kind === 'entry' ? next.entry! : next.windows.at(-1)!)) return next
+}
+
+export function entrySide(d: Draft) {
+  if (!d.entry) return ''
+  const i = edges(d.outline).findIndex(e => contains(e, d.entry!))
+  if (i < 0) return ''
+  const { nx, ny } = outlineEdges(d.outline)[i]
+  return nx ? (nx < 0 ? 'слева' : 'справа') : (ny < 0 ? 'снизу' : 'сверху')
+}
+
+// При изменении размеров сохраняем проёмы на тех же сторонах, если хватает места.
+export function rebuildPlan(d: Draft, size: Dimensions, count: number): Draft {
+  const outline = templateOutline(size)
+  const walls = roomWalls(size, count)
+  walls.forEach((wall, i) => { wall.load_bearing = d.walls[i]?.load_bearing ?? false })
+  let next: Draft = { outline, walls, closed: true, entry: null, windows: [] }
+  const before = edges(d.outline), after = edges(outline)
+  function restore(kind: Fixture, s: Seg) {
+    const index = before.findIndex(e => contains(e, s))
+    if (index < 0) return
+    const edge = before.length === after.length ? after[index] : after.find(e => contains(e, s))
+    if (!edge) return
+    const axis = vertical(s) ? 1 : 0
+    const point: Pt = [s[0], s[1]]
+    const fraction = (s[axis] + lengthOf(s) / 2 - before[index][axis]) / lengthOf(before[index])
+    point[axis] = edge[axis] + fraction * lengthOf(edge)
+    next = placeFixture(next, kind, edge, point, lengthOf(s)) ?? next
+  }
+  if (d.entry) restore('entry', d.entry)
+  d.windows.forEach(s => restore('window', s))
+  return next
 }

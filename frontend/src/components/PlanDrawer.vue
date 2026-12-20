@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref, useId, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, useId, watch } from 'vue'
 import { bbox, fmtLen, GRID, outlineEdges, snap, solidParts } from '../geometry'
 import {
   draftRooms, edges, finishDraft, fixturesError, lengthOf, moveVertex, opening, outlineError,
-  rectangle, reshape, segment, type Draft,
+  rectangle, reshape, segment, templateSize, type Draft,
 } from '../drawer'
+import PlanWizard from './builder/PlanWizard.vue'
 import type { Apartment, Pt, Seg } from '../types'
 
 const emit = defineEmits<{ done: [apt: Apartment] }>()
@@ -22,6 +23,51 @@ const free = ref(false)
 const box = reactive<Draft>({ outline: rectangle(600, 450), closed: true, entry: null, windows: [], walls: [] })
 const custom = reactive<Draft>({ outline: [], closed: false, entry: null, windows: [], walls: [] })
 const draft = computed(() => free.value ? custom : box)
+const pro = ref(false)
+const step = ref(0)
+const offer = ref(false)
+const touring = ref(false)
+const help = ref<HTMLButtonElement>()
+const wizardDraft = computed({
+  get: () => draft.value.closed ? draft.value : box,
+  set: (next: Draft) => {
+    const isBox = templateSize(next.outline)?.shape === 'rectangle'
+    free.value = !isBox
+    Object.assign(draft.value, next)
+    if (isBox) {
+      width.value = next.outline[1][0]
+      depth.value = next.outline[2][1]
+    }
+    sizeError.value = ''
+  },
+})
+
+function remember(key: string, value: string) {
+  try { localStorage.setItem('metrazh.builder.' + key, value) } catch { /* Хранилище может быть отключено. */ }
+}
+onMounted(() => {
+  try {
+    pro.value = localStorage.getItem('metrazh.builder.mode') === 'pro'
+    offer.value = !localStorage.getItem('metrazh.builder.intro')
+  } catch { offer.value = true }
+  remember('intro', 'seen')
+})
+function switchMode(value: boolean) {
+  if (pro.value === value) return
+  pro.value = value
+  select(free.value ? 'corner' : 'entry')
+  remember('mode', value ? 'pro' : 'simple')
+  offer.value = false
+}
+function startTour() {
+  offer.value = false
+  touring.value = true
+}
+async function endTour() {
+  touring.value = false
+  await nextTick()
+  help.value?.focus()
+}
 const tool = ref<Tool>('entry')
 const bearing = ref(false), doorWidth = ref(90)
 const error = ref(''), sizeError = ref('')
@@ -44,7 +90,7 @@ function mode(draw: boolean) {
   select(draw ? 'corner' : 'entry')
 }
 
-watch([width, depth], resizeBox)
+watch([width, depth], () => { if (pro.value || editing.value) resizeBox() })
 function resizeBox() {
   const w = width.value, h = depth.value
   select(tool.value)
@@ -73,6 +119,7 @@ function loadPlan({ source, origin, data }: MessageEvent) {
   Object.assign(custom, { outline, entry, windows, walls, closed: true })
   name.value = data.name
   editing.value = true
+  touring.value = offer.value = false
   mode(true)
 }
 function cancelEdit(e: KeyboardEvent) {
@@ -128,16 +175,16 @@ const view = computed(() => {
   return [x - p, -y - h - p, w + 2 * p, h + 2 * p].join(' ')
 })
 const px = ref(1)
-let observer: ResizeObserver
 function measure() {
   const matrix = svg.value?.getScreenCTM()
   if (matrix?.a) px.value = 1 / matrix.a
 }
-onMounted(() => {
-  observer = new ResizeObserver(measure)
-  observer.observe(svg.value!)
+watch(svg, (element, _, cleanup) => {
+  if (!element) return
+  const observer = new ResizeObserver(measure)
+  observer.observe(element)
+  cleanup(() => observer.disconnect())
 })
-onUnmounted(() => observer.disconnect())
 watch(view, measure, { flush: 'post' })
 
 const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n))
@@ -333,8 +380,27 @@ const dimensions = computed(() => {
 </script>
 
 <template>
-  <section class="drawer" :class="{ editing }" aria-label="Конструктор квартиры">
-    <div class="layout">
+  <section class="drawer" :class="{ editing, offering: offer }" aria-label="Конструктор квартиры">
+    <div v-if="!editing" class="toolbar">
+      <div class="seg" role="group" aria-label="Режим конструктора">
+        <button :aria-pressed="!pro" @click="switchMode(false)">Обычный</button>
+        <button :aria-pressed="pro" @click="switchMode(true)">Для профи</button>
+      </div>
+      <button ref="help" class="btn btn--quiet help" @click="startTour">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <circle cx="12" cy="12" r="10"/><path d="M9 9a3 3 0 1 1 4.5 2.6Q12 12.4 12 14m0 2v2"/>
+        </svg>
+        Как это работает
+      </button>
+      <div v-if="offer" class="offer" role="status">
+        Показать, как работает?
+        <button class="btn btn--small btn--primary" @click="startTour">Да</button>
+        <button class="btn btn--small btn--quiet" aria-label="Закрыть подсказку" @click="offer = false">×</button>
+      </div>
+    </div>
+    <PlanWizard v-if="!editing && (!pro || touring)" v-model="wizardDraft" v-model:step="step" @click="offer = false"
+                :name="name" :touring="touring" @end-tour="endTour" @done="emit('done', $event)" />
+    <div v-else class="layout">
       <div class="settings">
         <div class="seg" role="group" aria-label="Форма квартиры">
           <button type="button" :aria-pressed="!free" @click="mode(false)">Прямоугольник</button>
@@ -441,8 +507,25 @@ const dimensions = computed(() => {
 </template>
 
 <style scoped>
-.drawer.editing { position: fixed; inset: 0; z-index: 100; overflow: auto; padding: 16px; background: white; }
+.drawer.editing { position: fixed; inset: 0; z-index: 100; overflow: auto; padding: 16px; background: var(--board); }
 .drawer { container-type: inline-size; min-width: 0; font-family: var(--font-ui); color: var(--ink); }
+.toolbar { display: flex; align-items: center; justify-content: space-between; gap: 5px; margin-bottom: 10px; position: relative; }
+#app .drawer :deep(button), #app .drawer :deep(.input) { min-height: 44px; }
+.toolbar .seg button { flex: auto; padding-inline: 15px; white-space: nowrap; }
+.offer { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 500; background: var(--board);
+  padding: 4px 4px 4px 16px; border-radius: var(--r-l); box-shadow: var(--shadow); position: absolute; left: 50%; transform: translateX(-50%); white-space: nowrap; }
+.offer button { min-width: 44px; }
+.offer .btn--quiet { font-size: 22px; }
+@container (max-width: 800px) {
+  .toolbar { flex-wrap: wrap; }
+  .offering :deep(.wizard) { --offer-height: 57px; }
+  .toolbar .seg button { padding-inline: 8px; font-size: 13px; }
+  .help { padding: 0 3px; font-size: 13px; }
+  .offer { position: static; transform: none; flex: 1 0 100%; justify-content: center; }
+}
+@container (max-width: 350px) {
+  .help svg { display: none; }
+}
 .layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 18px 26px; align-items: start; }
 .settings, .actions { display: grid; gap: 14px; }
 .settings { grid-area: 1 / 2; }
@@ -452,7 +535,7 @@ const dimensions = computed(() => {
 .pair .btn { min-height: 44px; font-size: 14px; padding: 0 5px; }
 .tools .btn { justify-content: flex-start; padding-left: 10px; }
 .tools .btn:first-child { grid-column: span 2; justify-content: center; }
-.standalone .layout { min-height: calc(100dvh - 74px); grid-template-rows: auto 1fr; }
+.standalone .layout { min-height: calc(100dvh - 132px); grid-template-rows: auto 1fr; }
 .standalone .drawing { flex: 1 1 0px; height: 0; min-height: 320px; }
 .standalone .actions { align-self: stretch; align-content: space-between; }
 .btn[aria-pressed="true"] { background: var(--cobalt); border-color: var(--cobalt); color: var(--board); }
@@ -470,7 +553,7 @@ const dimensions = computed(() => {
 @container (max-width: 740px) {
   .standalone .layout { gap: 8px; }
   .standalone .sheet { flex: 1; }
-  .standalone .drawing { min-height: 230px; }
+  .standalone .drawing { min-height: clamp(184px, 25dvh, 230px); }
   .standalone .settings { gap: 7px; }
   .standalone .settings > .field { display: flex; align-items: center; gap: 12px; }
   .standalone .summary { min-height: 36px; padding-top: 4px; }

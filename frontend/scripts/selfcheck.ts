@@ -133,3 +133,59 @@ rejectDraft({ walls: [{ ...partition, line: [200, 0, 200, 460] }] }, /внутр
 rejectDraft({ walls: [partition], entry: [200, 0, 290, 0] }, /касаться/)
 rejectDraft({ walls: Array(4).fill(partition) }, /трёх/)
 console.log('drawer ok')
+
+// Мастер — от шаблона до той же квартиры, которую получает экран мебели.
+import { draftRooms, edges, movePartition, rebuildPlan, templateSize, toggleFixture } from '../src/drawer.ts'
+for (const shape of ['rectangle', 'corner', 'niche'] as const) {
+  for (const [width, depth] of [[600, 450], [460, 730], [1000, 1000]]) {
+    for (let count = 1; count <= 4; count++) {
+      const size = { shape, width, depth, cutWidth: 140, cutDepth: 180 }
+      const plan = rebuildPlan({ ...studio, entry: null }, size, count)
+      assert.equal(templateSize(plan.outline)?.shape, shape)
+      assert.equal(plan.walls.length, count - 1)
+      assert.equal(draftRooms(plan).rooms.length, count)
+      const outer = edges(plan.outline)
+      const bottom = outer[0], top = outer.at(-2)!
+      const entered = toggleFixture(plan, 'entry', bottom, [80, 0])!
+      assert.ok(entered?.entry)
+      assert.equal(toggleFixture(entered, 'entry', bottom, [80, 0])?.entry, null)
+      const glazed = toggleFixture(entered, 'window', top, [90, depth])!
+      assert.ok(glazed?.windows.length)
+      assert.deepEqual(toggleFixture(glazed, 'window', top, [90, depth])?.windows, [])
+      const result = finishDraft(glazed, 'Квартира')
+      assert.ok('apt' in result, JSON.stringify(result))
+      const rooms = computeRooms(result.apt, wallsFor(result.apt, 'base')).rooms
+      assert.equal(rooms.length, count)
+      assert.equal(Math.round(rooms.reduce((s, r) => s + r.area, 0) * 10000), width * depth - (shape === 'rectangle' ? 0 : 140 * 180))
+    }
+  }
+}
+const size = { shape: 'rectangle' as const, width: 600, depth: 450, cutWidth: 200, cutDepth: 180 }
+const four = rebuildPlan(studio, size, 4)
+four.walls[0].load_bearing = true
+const movedWall = movePartition(four, size, 0, 363)!
+assert.deepEqual(movedWall.walls[0].line, [360, 0, 360, 450])
+assert.equal(movedWall.walls[0].load_bearing, true)
+assert.equal(draftRooms(movedWall).rooms.length, 4)
+assert.ok('apt' in finishDraft(movedWall, 'После переноса'))
+assert.equal(movePartition(four, size, 0, 10), undefined)
+
+// Минимальные размеры в полях и проём рядом с концом перегородки.
+for (const dimensions of [
+  { ...size, width: 200, depth: 200 },
+  { ...size, shape: 'corner' as const, width: 280, depth: 360, cutWidth: 120, cutDepth: 120 },
+  { ...size, shape: 'niche' as const, width: 440, depth: 360, cutWidth: 120, cutDepth: 120 },
+]) {
+  const plan = rebuildPlan({ ...studio, entry: null }, dimensions, 4)
+  assert.ok(templateSize(plan.outline))
+  const entered = toggleFixture(plan, 'entry', edges(plan.outline)[0], [70, 0])!
+  assert.ok('apt' in finishDraft(entered, 'Четыре комнаты'))
+  assert.equal(draftRooms(entered).rooms.length, 4)
+}
+const withoutEntry = rebuildPlan({ ...studio, entry: null }, size, 2)
+const center: [number, number] = [300, 0]
+const front = edges(withoutEntry.outline)[0]
+const onJoint = toggleFixture(withoutEntry, 'entry', front, center)!
+assert.ok('apt' in finishDraft(onJoint, 'Вход у стены'))
+assert.equal(toggleFixture(onJoint, 'entry', front, center)?.entry, null)
+console.log('wizard ok')
