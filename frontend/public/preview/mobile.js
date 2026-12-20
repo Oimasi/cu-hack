@@ -3,7 +3,7 @@ export function mobile({move,finish,undo,dirty,changed,dragging}){
  const history=new WeakMap()
  let job,variant='base',stack=[]
  $('header strong').insertAdjacentHTML('afterend',`<button class="phone" id="options" aria-expanded="false">Меню</button>`)
- $('main').insertAdjacentHTML('beforebegin',`<div class="phone" id="plans" role="group" aria-label="Перепланировка">
+ $('#panel').insertAdjacentHTML('afterbegin',`<div class="phone" id="plans" role="group" aria-label="Перепланировка">
   <button data-plan="base" aria-pressed="true">До</button><button data-plan="remodel" aria-pressed="false">После</button>
  </div>`)
  $('#tools').insertAdjacentHTML('beforeend',`<button hidden class="phone" id="restore">Отменить ход</button><div class="phone" id="pad">
@@ -17,7 +17,7 @@ export function mobile({move,finish,undo,dirty,changed,dragging}){
  const settings=document.createElement('div')
  settings.id='settings'
  $('header').after(settings)
- const controls=['#edit','aside','#replay','#reset','footer','#help'].map(selector=>{
+ const controls=['#replay','#reset','#help'].map(selector=>{
   const node=$(selector),place=document.createComment(selector)
   node.before(place);return {node,place}
  })
@@ -55,6 +55,7 @@ export function mobile({move,finish,undo,dirty,changed,dragging}){
  }
  document.addEventListener('click',e=>{
   if(!narrow.matches)return
+  if(e.target.closest('.dropdown summary'))toggle('options',false)
   const b=e.target.closest('button')
   if(!b)return
   if(dragging()||((['open','new-project'].includes(b.id)?dirty():['reset','edit'].includes(b.id)&&changed())&&
@@ -76,11 +77,12 @@ export function mobile({move,finish,undo,dirty,changed,dragging}){
    $('#undo').disabled=!stack.length
    $('#restore').hidden=!!it||!!job.live||!stack.length
    const data=job.live||job.work,r=data?.reports[variant],issue=data?.fail?.[variant]||r?.violations[0]?.message
+   $('#details').hidden=!$('#reports').childElementCount
    $('#details').textContent=issue?'Подробнее о проблеме':r?.wishes.length?`Пожелания: ${r.wishes.filter(w=>w.met).length} из ${r.wishes.length} · Отчёт`:'Проверка плана'
    if(narrow.matches){
     $('#hint').classList.toggle('warning',!!issue)
     const name=it&&(data.a.furniture.find(f=>f.id===it.id)?.name||it.id)
-    let hint=job.phase||(!data?'':document.body.classList.contains('nofurn')?'Мебель скрыта в меню':'Нажмите на мебель, чтобы передвинуть её')
+    let hint=document.body.classList.contains('nofurn')?'Мебель скрыта в настройках':''
     if(it)hint=`${name} · ${it.x}, ${it.y} см · ${it.angle}°`
     $('#hint').textContent=issue?(name?`${name} · ${issue}`:issue):hint
    }
