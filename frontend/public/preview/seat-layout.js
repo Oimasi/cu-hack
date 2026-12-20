@@ -16,7 +16,8 @@ export function seats(a,{items=[],remove=[],add=[]}={}){
   const [w,h]=angle%180?[size[1],size[0]]:size
   occupied.push([x,y,x+w,y+h])
   const dining=/обеден|кухонный стол|dining/i.test(name)&&/стол|table/i.test(name)
-  if(dining||/письмен|рабочий стол|компьютерный стол|парт[аы]|desk/i.test(name))tables.push({id,x,y,w,h,angle,dining})
+  const places=Number(name.match(/учебный стол на ([23]) мест/i)?.[1])
+  if(places||dining||/письмен|рабочий стол|компьютерный стол|стол преподавателя|парт[аы]|desk/i.test(name))tables.push({id,x,y,w,h,angle,dining,places})
  }
  if(!tables.length)return []
  const walls=a.walls.filter(w=>!remove.includes(w.id)).concat(add)
@@ -24,10 +25,12 @@ export function seats(a,{items=[],remove=[],add=[]}={}){
  for(const [x,y,X,Y] of edges.concat(walls.map(w=>w.line)))occupied.push([Math.min(x,X),Math.min(y,Y),Math.max(x,X),Math.max(y,Y)])
  const [ex,ey,X]=a.entry
  const side=ex===X?(ex?1:-1):(ey?-1:1)
- for(const {id,x,y,w,h,angle,dining} of tables){
+ for(const {id,x,y,w,h,angle,dining,places} of tables){
   const zone=dining?50:60,size=dining?44:48
+  const count=places||(dining?2:1)
   for(const front of dining?(w>=h?[0,180]:[90,270]):[angle]){
-   for(const fraction of dining?[.25,.75]:[.5]){
+   for(let i=0;i<count;i++){
+    const fraction=(i+.5)/count
     const cx=x+(front===90?-zone/2:front===270?w+zone/2:w*fraction)
     const cy=y+(front===180?-zone/2:front===0?h+zone/2:h*fraction)
     const rect=[cx-zone/2,cy-zone/2,cx+zone/2,cy+zone/2]

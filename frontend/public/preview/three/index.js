@@ -530,8 +530,8 @@ export function mount3D(container,apartment,plan,{onSelect,onMove,appearances={}
           leaf.scale.set(3,8,2);leaf.rotation.z=-i*.46
         }
       }else{
-        const computer=/компьютер/i.test(name)
-        b(computer?'#946747:wood':oak,0,74,0,w,4,d,1.6)
+        const computer=/компьютер/i.test(name),school=/учебный стол|стол преподавателя/i.test(name)
+        b(school?'#353638':computer?'#946747:wood':oak,0,74,0,w,4,d,1.6)
         b(steel,0,71,0,w-4,2,d-4,1)
         if(computer){
           const x=w*.31
@@ -547,7 +547,7 @@ export function mount3D(container,apartment,plan,{onSelect,onMove,appearances={}
           maps.display=surface('display')
           materials.set('display',new T.MeshBasicMaterial({map:maps.display}))
         }
-        const count=w>200?2:1,space=w/count
+        const count=school?0:w>200?2:1,space=w/(count||1)
         if(count===2){
           b('#77918f:linen',0,91,d*.44,w-8,34,4,2)
           b(steel,0,36,0,5,72,d*.73,1)
@@ -689,7 +689,7 @@ export function mount3D(container,apartment,plan,{onSelect,onMove,appearances={}
         g=group(piece.g,0,0,0);pool.push(g)
         g.userData.itemId=seat.id
         const [w,d]=seat.size
-        chair(g,w,d,!/обеден|кухонный стол|dining/i.test(piece.name),kit)
+        chair(g,w,d,!/обеден|кухонный стол|учебный стол|dining/i.test(piece.name),kit)
         const shadow=mesh(g,plane,new T.MeshBasicMaterial({map:maps.contact,transparent:true,opacity:.32,depthWrite:false}),0,.35,0)
         shadow.scale.set(w*1.3,d*1.3,1);shadow.rotation.x=-Math.PI/2
         shadow.castShadow=false;shadow.userData.ignorePick=true

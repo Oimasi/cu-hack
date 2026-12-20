@@ -57,6 +57,19 @@ def test_chairs_after_orientation_and_redesign(index, variant):
         assert (apt['id'], variant) == ('A04', 'base')
         return
     check(apt, variant, plan)
+    if variant == 'remodel' and apt['id'] in ('A03', 'A06'):
+        floor = _Floor(apt, plan)
+        positions = {i['id']: i for i in plan['items']}
+        def room(key):
+            p = positions[key]
+            return next(r for r in floor.rooms if r & floor.box(p['x']//10, p['y']//10, 1, 1))
+        assert room('T') != room('S1' if apt['id'] == 'A03' else 'B')
+        assert room('T').bit_count() >= 600
+        if apt['id'] == 'A03':
+            assert room('C') != room('S1')
+        if apt['id'] == 'A06':
+            chair = positions['A']
+            assert not floor.box(chair['x']//10, chair['y']//10, 8, 8) & floor.box(0, 18, 28, 8)
     for space, center in ((False, False), (True, False), (True, True)):
         alternative = redesign(apt, variant, plan, report, space=space, center=center)
         if alternative:

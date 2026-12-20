@@ -57,6 +57,7 @@ function progress(){
  $('#save').disabled=!jobs.length||ready!==jobs.length
  $('#edit').disabled=busy||!active?.work
  $('#replay').disabled=!active?.work||!!active.live
+ $('#share').disabled=$('#replay').disabled
  $('#reset').hidden=!active?.dirty
  $('#reset').disabled=!!active?.live
  jobs.forEach((j,i)=>{
@@ -323,6 +324,7 @@ function tools(){
  view.sync(phone.variant(),selected)
  command.update(active)
  updateEstimate(active)
+ if($('#share').nextElementSibling!==$('#apartments'))$('#apartments').before($('#share'))
  updateProposal(active)
  const editingJob=active
  updateRedraw(active,async file=>{

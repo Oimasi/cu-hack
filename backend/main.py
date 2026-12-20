@@ -1,4 +1,5 @@
 import os
+from threading import BoundedSemaphore
 from time import monotonic
 from typing import Literal
 
@@ -41,10 +42,15 @@ async def health() -> Health:
     return Health(status="ok", release=os.getenv("RELEASE", "local"))
 
 
+# Keep queued CPU work outside the per-layout search budget.
+search_slots = BoundedSemaphore(2)
+
+
 @app.post('/api/solve')
 def solve(apartment: Apartment) -> Solution:
     """Расставить мебель в одной квартире с ремонтом и без него."""
-    return Solution(**solve_apartment(apartment, published=True))
+    with search_slots:
+        return Solution(**solve_apartment(apartment))
 
 
 @app.post('/api/generate')
@@ -105,7 +111,8 @@ EVENTS = {200: {'description': 'Построчный поток событий �
 def solve_stream(apartment: Apartment, flexible: bool = False):
     def calculate(emit):
         warnings = []
-        data = Solution(**solve_apartment(apartment, emit, flexible=flexible, warnings=warnings, published=True)).model_dump()
+        with search_slots:
+            data = Solution(**solve_apartment(apartment, emit, flexible=flexible, warnings=warnings)).model_dump()
         if warnings:
             data.update(apartment=apartment.model_dump(), warnings=warnings)
         return data
@@ -120,4 +127,12 @@ def generate_stream(selection: Selection):
 
 @app.post('/api/interpret/stream', response_class=StreamingResponse, responses=EVENTS)
 def interpret_stream(source: Description):
-    return stream(lambda emit: interpret_and_solve(source, emit).model_dump())
+    def calculate(emit):
+        def progress(event):
+            if event['type'] != 'variant' or event['variant'] != 'remodel':
+                emit(event)
+        data = interpret_and_solve(source, progress).model_dump()
+        emit(dict(type='variant', variant='remodel', plan=data['result']['remodel'],
+                  report=data['reports']['remodel'], warnings=data['warnings']))
+        return data
+    return stream(calculate)

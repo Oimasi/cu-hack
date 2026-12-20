@@ -151,6 +151,13 @@ export function setupCollection(getJob,open){
    }).className='delete'
   }
  }
+ document.querySelector('#share').onclick=()=>{
+  const job=getJob()
+  if(!job?.work||job.live)return
+  let data
+  try{data=snapshot(job)}catch{listPlans(true,'Не удалось подготовить план. Проверьте данные.');return}
+  share({title:job.title||job.work.a.name,comment:'',data},true)
+ }
  function share(r,editor){
   const signal=page('Поделиться планом')
   preview(body,r)

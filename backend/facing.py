@@ -67,6 +67,17 @@ def orient(apt, plan):
             angles = [a for a, mask in options.items() if not mask & ~available]
             if not angles:
                 continue
+        if role == 'chair':
+            room = next(r for r in floor.rooms if r & floor.box(x, y, 1, 1))
+            sofas = [(2*u+a-2*x-w, 2*v+b-2*y-h) for other, u, v, a, b in boxes
+                     if _role(other) == 'sofa' and room & floor.box(u, v, 1, 1)]
+            if sofas:
+                dx, dy = min(sofas, key=lambda p: p[0]**2+p[1]**2)
+                toward = max(angles, key=lambda a: (dy, -dx, -dy, dx)[a//90])
+                if _space(*fronts[toward], free, SIDE)[0] >= SIDE * SIDE:
+                    result['angle'] = toward
+                    continue
+                angles = range(item['angle'] % step, 360, step)
         result['angle'] = max(angles, key=lambda a: _space(*fronts[a], free, SIDE))
         if role == 'desk':
             seats[item['id']] = options[result['angle']]

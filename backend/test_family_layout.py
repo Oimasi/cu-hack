@@ -13,12 +13,12 @@ BATCH = Path(__file__).resolve().parents[1] / 'docs/Metrazh_Start_Data/batch.jso
 
 
 @pytest.mark.skipif(not BATCH.exists(), reason='Deployment contains only backend/')
-def test_stream_reuses_only_verified_identical_input_under_load(monkeypatch):
-    import planning
+def test_stream_solves_family_without_example_identity():
     from fastapi.testclient import TestClient
     from main import app
     apt = next(a for a in json.loads(BATCH.read_text(encoding='utf8'))['apartments'] if a['id'] == 'A05')
-    monkeypatch.setattr(planning, 'best_plan', lambda *args: ({'reason': 'timeout'}, None))
+    apt.update(id='unseen', name='Семья')
+    apt['furniture'][0]['size'][0] += 10
     client = TestClient(app)
     def run():
         return json.loads(client.post('/api/solve/stream', json=apt).text.splitlines()[-1])['data']
@@ -26,8 +26,7 @@ def test_stream_reuses_only_verified_identical_input_under_load(monkeypatch):
     for mode in ('base', 'remodel'):
         assert data['reports'][mode] and validate(apt, mode, data['result'][mode])['valid']
     assert all(w['met'] for w in data['reports']['remodel']['wishes'])
-    apt['furniture'][0]['size'][0] += 10
-    assert run()['reports']['remodel'] is None
+    assert data['result']['id'] == 'unseen'
 
 
 @pytest.mark.skipif(not BATCH.exists(), reason='Deployment contains only backend/')

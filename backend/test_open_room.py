@@ -6,6 +6,20 @@ from test_photo_access import kitchen
 from test_studio import studio
 
 
+def test_classroom_keeps_multiple_occupied_tables():
+    furniture, photo = [], []
+    for row in range(2):
+        for prefix, name, size, x, y, angle in [('d', 'Учебный стол', [200, 70], 200, 120, 0),
+                ('l', 'Стул', [60, 60], 220, 190, 180), ('r', 'Стул', [60, 60], 320, 190, 180)]:
+            key = prefix + str(row)
+            furniture.append(dict(id=key, name=name, size=size, required=True))
+            photo.append(dict(id=key, x=x, y=y+220*row, angle=angle))
+    apt = Apartment(id='class', name='Класс', outline=[[0,0],[600,0],[600,600],[0,600]],
+                    entry=[0,0,90,0], windows=[], walls=[], wishes=[], furniture=furniture)
+    solved = solve_apartment(apt, photo=photo, flexible=True)
+    assert solved['result']['remodel']['items'] == photo
+
+
 def test_scattered_photo_keeps_meeting_group_without_partition():
     apt = room(800, 600, (160, 360))
     apt['furniture'].extend(dict(apt['furniture'][1], id=str(i)) for i in (8, 9))

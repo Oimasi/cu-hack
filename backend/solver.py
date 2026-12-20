@@ -342,7 +342,7 @@ class _Floor:
                     front = reverse >> w
             for room, cells in enumerate(self.rooms, 1):
                 anchors = starts & cells
-                routes = tuple(self.routes(cells)) if anchors and role == 'bed' and self.gates else ()
+                routes = tuple(self.routes(cells)) if anchors and role in ('bed', 'chair') and self.gates else ()
                 interior = anchors & ~edge & ~near
                 # shortcut: sample wall and interior anchors; increase sampling for tighter cases.
                 for group, limit in ((anchors & near & edge, 24), (anchors & near & ~edge, 16),
@@ -425,6 +425,10 @@ class _Floor:
                                     if any(0 <= a <= self.width and 0 <= b <= self.height and
                                            not self.box(a, b, u, v) & ~self.blind[angle // 90] for a, b, u, v in walls):
                                         contact += 20
+                        if role == 'chair':
+                            for area, start, end, direct in routes:
+                                detour = self.walk_length(area & free, start, end, direct + SIDE) - direct
+                                contact -= 180 * max(0, detour)
                         if role == 'bed':
                             if routes:
                                 # Prefer another 30 cm beside the walker, but keep tight studios feasible.
@@ -692,6 +696,10 @@ def place(apartment: dict, variant: str, changes: dict, deadline: float, validat
                         comfort[room] -= 110
                 if role in ('dining', 'sofa') and not floor.rooms[room-1] & floor.daylight:
                     comfort[room] -= 65
+                if role == 'dining' and floor.rooms[room-1].bit_count() < 600:
+                    comfort[room] -= 900
+                if (role == 'bed' and 'dining' in here) or (role == 'dining' and 'bed' in here):
+                    comfort[room] -= 1800
                 if role == 'sofa' and not _shift_intersection(
                         _shift_intersection(floor.rooms[room-1], 25, 1), 25, floor.pitch):
                     comfort[room] -= 110
@@ -710,7 +718,12 @@ def place(apartment: dict, variant: str, changes: dict, deadline: float, validat
                 if (role == 'wardrobe' and 'bed' in here) or (role == 'bed' and 'wardrobe' in here):
                     comfort[room] += 260 if len(beds) > 1 and 'wardrobe' not in here else 140
                 if (role == 'sofa' and 'bed' in here) or (role == 'bed' and 'sofa' in here):
-                    comfort[room] -= 220
+                    comfort[room] -= 1450
+                if role in ('sofa', 'dining') and 'desk' in here and 'bed' not in here and any(
+                        wish['type'] == 'separate' and item['id'] in wish['items'] and
+                        {roles[i] for i, f in enumerate(items) if f['id'] in wish['items']} == {'sofa', 'dining'}
+                        for wish in wishes):
+                    comfort[room] += 350
             if role in ('chair', 'sofa'):
                 partner = 'chair' if role == 'sofa' else 'sofa'
                 seats = [(prev, placed['size']) for r, prev, placed in zip(roles, state.chosen, items)

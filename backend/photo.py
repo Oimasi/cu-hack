@@ -40,6 +40,18 @@ def _spare_seats(table, chairs, positions, catalog, max_gap=60):
             yield key
 
 
+def seated_groups(apt, positions, catalog):
+    tables, chairs = [], []
+    for key in positions:
+        name = catalog[key]['name'].casefold()
+        if any(s in name for s in ('стул', 'кресл', 'табурет', 'chair', 'stool')):
+            chairs.append(key)
+        elif any(s in name for s in ('стол', 'парта', 'остров', 'desk', 'table', 'island')):
+            tables.append(key)
+    return (bool(chairs) and not apt['walls'] and clear_doors(apt, positions.values(), catalog)
+            and all(any(not any(_spare_seats(t, [c], positions, catalog)) for t in tables) for c in chairs))
+
+
 def _together(table, chairs, positions, catalog):
     return (table in positions and positions.keys() >= set(chairs)
             and len({positions[k]['angle'] for k in chairs}) >= 2
@@ -99,7 +111,7 @@ def _photo_group(apt, table, chairs, photo, catalog, deadline):
 
 
 def preserve(apt: dict, placements: object, solution: dict) -> list[str]:
-    deadline = monotonic() + 0.39
+    deadline = monotonic() + 0.9
     failed = ['Не удалось восстановить расстановку по фото.']
     if not isinstance(placements, list) or not 1 <= len(placements) <= 14:
         return failed
@@ -173,6 +185,11 @@ def preserve(apt: dict, placements: object, solution: dict) -> list[str]:
             error = report['violations'][0]
             if error['code'] in ('outside', 'wall_crossing', 'door_blocked', 'overlap'):
                 candidates = error['items']
+            elif error['code'] == 'item_unreachable' and error['items']:
+                # Try moving a neighbouring obstruction before unrelated items across the room.
+                target = fixed[error['items'][0]]
+                candidates = sorted(fixed, key=lambda k: (fixed[k] is target,
+                    sum((fixed[k][axis]-target[axis])**2 for axis in ('x', 'y'))))
             elif error['code'].endswith('_unreachable'):
                 candidates = fixed
             else:

@@ -1,6 +1,5 @@
 from copy import deepcopy
-import json
-from pathlib import Path
+import classroom
 from itertools import combinations
 from math import ceil, sqrt
 from time import monotonic
@@ -20,7 +19,8 @@ import kitchen
 import workstations
 import photo_recover
 import table_clearance
-from photo import _together, preserve
+import desk_alignment
+from photo import _together, preserve, seated_groups
 from models import Apartment, Selection
 from solver import place
 
@@ -141,6 +141,7 @@ def best_plan(apt: dict, variant: str, emit=None, *, flexible=False):
     if grouped:
         return best[1], best[2]
     final = table_clearance.repair(apt, variant, orient(apt, best[1]))
+    final = desk_alignment.align(apt, variant, final)
     return final, validate(apt, variant, final)
 
 
@@ -198,39 +199,15 @@ def _drawing_plans(apartment, boxes, targets, warnings, deadline):
     return {'base': base, 'remodel': (dict(plan, add=[], remove=[]), report)}
 
 
-def published_plans(apt):
-    """Use the release's computed results only for an exact match, never by ID alone."""
-    root = Path(__file__).resolve().parents[1]
-    if (root / 'web').is_dir():
-        root = root / 'web'
-    try:
-        batch = json.loads((root / 'docs/Metrazh_Start_Data/batch.json').read_text('utf8'))
-        if apt not in batch['apartments']:
-            return {}
-        results = json.loads((root / 'results.json').read_text('utf8'))['results']
-        result = next(r for r in results if r['id'] == apt['id'])
-        cached = {}
-        for variant in ('base', 'remodel'):
-            plan = result[variant]
-            if 'items' in plan:
-                report = validate(apt, variant, plan)
-                if report['valid']:
-                    cached[variant] = plan, report
-        return cached
-    except (OSError, ValueError, KeyError, TypeError, StopIteration):
-        return {}
-
-
-def solve_apartment(apartment: Apartment, emit=None, *, photo=None, warnings=None, flexible=False, published=False,
+def solve_apartment(apartment: Apartment, emit=None, *, photo=None, warnings=None, flexible=False,
                     room_boxes=None, deadline=None) -> dict:
     drawing = None
     if room_boxes is not None:
         drawing = _drawing_plans(apartment, room_boxes, photo or [], warnings, deadline or monotonic() + 10)
     apt = apartment.model_dump()
-    cached = published_plans(apt) if published and not flexible else {}
     paired = None
     if flexible and not drawing and not apt['walls']:
-        paired = workstations.best(apt, {'items': photo} if photo else None)
+        paired = classroom.best(apt, photo) or workstations.best(apt, {'items': photo} if photo else None)
     if emit:
         emit({'type': 'apartment', 'apartment': apt})
     result = {'id': apt['id']}
@@ -240,9 +217,7 @@ def solve_apartment(apartment: Apartment, emit=None, *, photo=None, warnings=Non
         if emit:
             emit({'type': 'search', 'variant': variant})
         reconstruct = not drawing and not paired and variant == 'base' and photo is not None
-        if variant in cached:
-            result[variant], reports[variant] = cached[variant]
-        elif drawing:
+        if drawing:
             result[variant], reports[variant] = drawing[variant]
         elif flexible and variant == 'remodel':
             result[variant], reports[variant] = full_remodel or _flexible_remodel(apt, unchanged, emit)
@@ -272,9 +247,11 @@ def solve_apartment(apartment: Apartment, emit=None, *, photo=None, warnings=Non
                 unchanged = deepcopy((result['base'], reports['base']))
             # A kitchen photo can include an island and stools beyond the simple dining group.
             group = identify_group(apt) if flexible else None
-            if group and not group[2] and reports['base'] and all(w['met'] for w in reports['base']['wishes']):
+            if flexible and reports['base'] and all(w['met'] for w in reports['base']['wishes']):
                 positions = {p['id']: p for p in result['base']['items']}
-                if _together(*group[:2], positions, {f['id']: f for f in apt['furniture']}):
+                catalog = {f['id']: f for f in apt['furniture']}
+                if ((group and not group[2] and _together(*group[:2], positions, catalog))
+                        or (not group and seated_groups(apt, positions, catalog))):
                     unchanged = deepcopy((result['base'], reports['base']))
             if warnings is not None:
                 warnings.extend(notes)

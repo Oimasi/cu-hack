@@ -239,9 +239,23 @@ header #display{margin-left:0}
 main article h2,main article h2 b{color:var(--ink)!important}
 
 /* кнопки загрузки/скачивания в шапке — тихие иконки */
-header #open,header #save{display:grid!important;place-items:center;width:40px;height:40px;padding:0;border:0;background:none;color:var(--pine);border-radius:10px;opacity:.75}
-header #open:hover,header #save:hover:not(:disabled){opacity:1;background:#edf5ef}
-header #save:disabled{opacity:.3}
+header :is(#open,#save,#share){display:grid!important;place-items:center;width:40px;height:40px;padding:0;border:0;background:none;color:var(--pine);border-radius:10px;opacity:.75}
+header :is(#open,#save,#share):hover:enabled{opacity:1;background:#edf5ef}
+header :is(#save,#share):disabled{opacity:.3}
+header #share{margin-left:auto;flex:none}
+header #share~#apartments{margin-left:0}
+@media(min-width:1001px) and (max-width:1290px){
+ header:has(.stages:not([hidden])) #share{margin-left:0}
+ header:has(.stages:not([hidden])) #apartments+.view-controls{margin-left:auto}
+}
+@media(max-width:540px){
+ header .stages:not([hidden]){position:static;transform:none;grid-template-columns:38px minmax(0,108px) 38px;margin-inline:auto}
+ header:has(.stages:not([hidden])) #share{margin-left:0}
+ header:has(.stages:not([hidden])) strong{margin-right:0}
+}
+@media(max-width:350px){
+ header .stages:not([hidden]){font-size:12px;grid-template-columns:38px 80px 38px}
+}
 header .view-controls{margin-left:auto}
 #leave{border:0;border-radius:18px;padding:24px;max-width:min(420px,92vw);box-shadow:0 24px 70px #162c2455}
 #leave::backdrop{background:#16302a66}
