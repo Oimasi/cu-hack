@@ -3,7 +3,7 @@ body[data-mode="3d"] main{background:radial-gradient(ellipse at 48% 42%,#fff 10%
 figure:has(.view-stage){position:relative;overflow:hidden}
 figure .view-stage{height:100%;margin:0}
 figure .view-status:not(:empty){inset:auto 10px 58px;margin:auto;width:fit-content;padding:10px 14px;background:white;border-radius:12px}
-main:has(article[data-v=base].has-selection)>.product-bar{left:auto;right:8px}
+main:has(article[data-v=remodel].has-selection)>.product-bar{left:auto;right:8px}
 @media(max-width:640px){
  body[data-mode="3d"] figure{height:clamp(290px,min(100vw,100dvh - 430px),520px)}
  body[data-mode="3d"] main>.product-bar{bottom:62px}

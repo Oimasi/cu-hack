@@ -5,7 +5,7 @@
  box-shadow:0 4px 16px #163c3114;font:14px/1.35 'Segoe UI',sans-serif;
 }
 main{position:relative}
-main:has(article[data-v=base] .chosen)>.product-bar{left:auto;right:8px}
+main:has(article[data-v=remodel] .chosen)>.product-bar{left:auto;right:8px}
 main>.product-bar{max-width:calc(50% - 12px)}
 #apartment3d>.product-bar{left:var(--edge);bottom:calc(64px + env(safe-area-inset-bottom))}
 @media(max-width:900px){
