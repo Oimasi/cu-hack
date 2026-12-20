@@ -79,7 +79,7 @@ export function mountStart({onFile,onDemo,onCreate}){
        <input type="file" id="image" multiple accept="image/jpeg,image/png,image/webp" hidden></div>
      </div>
      <div class="custom" hidden>
-      <div class="dimensions">${['Ширина, м','Длина, м'].map((name,i)=>`<label>${name}<input required inputmode="decimal" pattern="([2-9]([,.][0-9]0?)?|10([,.]00?)?)" title="От 2 до 10 м с шагом 0,1 м" value="${i?'4,50':'6,00'}"></label>`).join('')}</div>
+      <div class="dimensions">${['Ширина, м','Длина, м'].map((name,i)=>`<label>${name}<input required inputmode="decimal" pattern="(([2-9]|1[0-9])([,.][0-9]0?)?|20([,.]00?)?)" title="От 2 до 20 м с шагом 0,1 м" value="${i?'4,50':'6,00'}"></label>`).join('')}</div>
       <small id="explain"></small>
       <div class="list">${catalog.map(([name,w,h,n])=>`<div><span>${name}<small>${w} × ${h} см</small></span><button type="button" aria-label="Убрать: ${name}">−</button><output>${n}</output><button type="button" aria-label="Добавить: ${name}">+</button></div>`).join('')}</div>
      </div>
@@ -111,7 +111,7 @@ export function mountStart({onFile,onDemo,onCreate}){
   const own=mode==='room'
   $('.switch').hidden=own||!sample
   if(own&&dims.some(el=>!el.validity.valid)){
-   $('#sheet').textContent='Моя комната';$('#area').textContent='';drawing.textContent='Укажите размеры от 2 до 10 м с шагом 0,1 м.';return
+   $('#sheet').textContent='Моя комната';$('#area').textContent='';drawing.textContent='Укажите размеры от 2 до 20 м с шагом 0,1 м.';return
   }
   const a=own?room():sample
   if(!a)return
