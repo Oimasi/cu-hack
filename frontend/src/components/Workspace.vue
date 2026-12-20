@@ -1,0 +1,384 @@
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import type { Action } from '../commands'
+import { computeRooms, fmtArea, rotated, totalArea, wallsFor } from '../geometry'
+import {
+  download, exportResults, inputsChanged, moveItem, planOf, recalc, selected, state, toast,
+} from '../store'
+import type { Placed, Variant } from '../types'
+import AptRail from './AptRail.vue'
+import CommandBar from './CommandBar.vue'
+import Inspector from './Inspector.vue'
+import Maquette from './Maquette.vue'
+import PlanSvg from './PlanSvg.vue'
+import ShareDialog from './ShareDialog.vue'
+import WalkHud from './WalkHud.vue'
+
+const emit = defineEmits<{ add: [] }>()
+
+const st = computed(() => selected())
+const variant = ref<Variant>('base')
+const view = ref<'3d' | '2d'>('3d')
+const fullWalls = ref(false)
+const sel = ref('')
+const maq = ref<InstanceType<typeof Maquette>>()
+const share = ref<{ shot: string } | null>(null)
+const hud = ref<{ mode: 'walk' | 'look' | 'tour'; locked: boolean; holding: string; aim: string } | null>(null)
+const personAt = ref<[number, number] | null>(null)
+const placing = ref(false)
+let userPicked = false
+let revealTimer = 0
+
+const plans = computed(() => ({
+  base: st.value ? planOf(st.value, 'base') : null,
+  remodel: st.value ? planOf(st.value, 'remodel') : null,
+}))
+const highlights = computed(() => st.value?.reports[variant.value]?.violations.flatMap(v => v.items) ?? [])
+const rooms = computed(() => {
+  if (!st.value) return []
+  const map = computeRooms(st.value.apt, wallsFor(st.value.apt, variant.value, plans.value[variant.value]))
+  return map.rooms.filter(r => r.area >= 1.5)
+})
+
+const wide = computed(() => {
+  if (!st.value) return false
+  const xs = st.value.apt.outline.map(p => p[0]), ys = st.value.apt.outline.map(p => p[1])
+  return (Math.max(...xs) - Math.min(...xs)) / (Math.max(...ys) - Math.min(...ys)) > 1.25
+})
+const missing = computed(() => {
+  const p = st.value?.current?.[variant.value] as { reason?: string } | undefined
+  return p && typeof p.reason === 'string' ? p.reason : ''
+})
+const done = computed(() => state.apartments.filter(a => a.status === 'done').length)
+const failed = computed(() => state.apartments.filter(a => a.status === 'error').length)
+const canExport = computed(() => !state.running && state.apartments.some(a => a.auto))
+
+function setVariant(v: Variant) { userPicked = true; variant.value = v }
+
+// Сначала собираем вариант без ремонта, затем показываем, что меняет перепланировка.
+watch(() => [st.value?.id, st.value?.status] as const, ([id, status], old) => {
+  if (id !== old?.[0]) {
+    userPicked = false
+    variant.value = 'base'
+    sel.value = ''
+    personAt.value = null
+    placing.value = false
+    hud.value = null
+  }
+  clearTimeout(revealTimer)
+  if (status === 'done' && !userPicked && plans.value.remodel) {
+    revealTimer = window.setTimeout(() => { if (!userPicked) variant.value = 'remodel' }, id !== old?.[0] ? 5200 : 2600)
+  }
+}, { immediate: true })
+
+function onMove(p: Placed) {
+  if (st.value) moveItem(st.value, variant.value, p)
+}
+function onMovePlan(v: Variant, p: Placed) {
+  if (v !== variant.value) setVariant(v)
+  if (st.value) moveItem(st.value, v, p)
+}
+
+function rotateSelected() {
+  const s = st.value
+  if (!s || !sel.value) return
+  const f = s.apt.furniture.find(x => x.id === sel.value)
+  const p = planOf(s, variant.value)?.items.find(i => i.id === sel.value)
+  if (f && p) moveItem(s, variant.value, rotated(f, p))
+}
+
+function onKey(e: KeyboardEvent) {
+  if (hud.value) return
+  const t = e.target as HTMLElement
+  if (t.closest('input, textarea, select, [contenteditable]')) return
+  if ((e.key === 'r' || e.key === 'R' || e.key === 'к' || e.key === 'К') && view.value === '3d') { e.preventDefault(); rotateSelected() }
+  if (e.key === 'Escape') sel.value = ''
+}
+onMounted(() => window.addEventListener('keydown', onKey))
+onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearTimeout(revealTimer) })
+
+// ---------- команды текстом и голосом ----------
+function runActions(actions: Action[]) {
+  const s = st.value
+  if (!s) return
+  let composition = false, inputs = false
+  for (const a of actions) {
+    switch (a.type) {
+      case 'addFurniture': s.apt.furniture.push(a.item); composition = inputs = true; break
+      case 'removeFurniture':
+        s.apt.furniture = s.apt.furniture.filter(f => f.id !== a.id)
+        s.apt.wishes = s.apt.wishes.filter(w => !w.items.includes(a.id))
+        inputs = true; break
+      case 'resize': { const f = s.apt.furniture.find(x => x.id === a.id); if (f) { f.size = a.size; inputs = true } break }
+      case 'required': { const f = s.apt.furniture.find(x => x.id === a.id); if (f) { f.required = a.value; inputs = true } break }
+      case 'addWish': if (s.apt.wishes.length < 8) { s.apt.wishes.push(a.wish); inputs = true } break
+      case 'removeWish': s.apt.wishes = s.apt.wishes.filter(w => w.id !== a.id); inputs = true; break
+      case 'rotate': sel.value = a.id; rotateSelected(); break
+      case 'variant': setVariant(a.value); break
+      case 'walk': startWalk(); break
+      case 'tour': startTour(); break
+      case 'recalc': composition = true; break
+    }
+  }
+  if (inputs) inputsChanged(s)
+  // новый предмет можно поставить только пересчётом
+  if (composition) recalc(s)
+}
+
+// ---------- режимы 3D ----------
+async function ensure3d() {
+  if (view.value !== '3d') { view.value = '3d'; await nextTick(); await new Promise(r => setTimeout(r, 50)) }
+}
+async function startWalk() {
+  await ensure3d()
+  hud.value = { mode: 'walk', locked: false, holding: '', aim: '' }
+  maq.value?.startWalk()
+}
+async function startTour() {
+  await ensure3d()
+  hud.value = { mode: 'tour', locked: true, holding: '', aim: '' }
+  maq.value?.tour()
+}
+function startPlacing() {
+  placing.value = true
+  maq.value?.startPlacing()
+  toast('Нажмите на свободное место на полу')
+}
+function onPerson(x: number, y: number) { placing.value = false; personAt.value = [x, y] }
+function lookFromPerson() {
+  hud.value = { mode: 'look', locked: true, holding: '', aim: '' }
+  maq.value?.startLook()
+}
+function exitMode() {
+  if (hud.value?.mode === 'walk') maq.value?.stopWalk()
+  else if (hud.value?.mode === 'look') maq.value?.stopLook()
+  else if (hud.value?.mode === 'tour') maq.value?.stopTour()
+  hud.value = null
+}
+function goFromLook() {
+  hud.value = { mode: 'walk', locked: false, holding: '', aim: '' }
+  maq.value?.startWalk()
+}
+function onWalk(s: { locked: boolean; holding: string; aim: string } | null) {
+  if (!s) { if (hud.value?.mode === 'walk') hud.value = null; return }
+  hud.value = { mode: 'walk', ...s }
+}
+function onLook(on: boolean) { if (!on && hud.value?.mode === 'look') hud.value = null }
+const touch = matchMedia('(pointer: coarse)').matches
+
+function openShare() {
+  const shot = view.value === '3d' ? maq.value?.snapshot() ?? '' : ''
+  share.value = { shot }
+}
+function exportAll() {
+  download('results.json', exportResults())
+  toast('results.json скачан: исходный автоматический расчёт')
+}
+</script>
+
+<template>
+  <div class="ws">
+    <header class="top">
+      <button class="logo" title="На главную" @click="emit('add')">Метраж</button>
+      <div class="batch" role="status">
+        <span class="bname">{{ state.batchName || 'Мои квартиры' }}</span>
+        <span class="progress" aria-hidden="true">
+          <span v-for="a in state.apartments" :key="a.id" :class="['seg-' + a.status]" />
+        </span>
+        <span class="pcount">
+          {{ done }} из {{ state.apartments.length }} готово<template v-if="failed">, ошибок {{ failed }}</template>
+        </span>
+      </div>
+      <div class="acts">
+        <button class="btn btn--small" :disabled="!st?.current" @click="openShare">Поделиться</button>
+        <button class="btn btn--small btn--primary" :disabled="!canExport" @click="exportAll">Скачать results.json</button>
+      </div>
+    </header>
+
+    <AptRail class="rail" @add="emit('add')" />
+
+    <main v-if="st" class="stage">
+      <div class="toolbar">
+        <div class="title">
+          <h1>{{ st.apt.name }}</h1>
+          <span class="facts">{{ st.id }}, {{ fmtArea(totalArea(st.apt)) }}, комнат {{ rooms.length }}</span>
+        </div>
+        <div class="tools">
+          <div class="seg" role="group" aria-label="Вид">
+            <button :aria-pressed="view === '3d'" @click="view = '3d'">3D-макет</button>
+            <button :aria-pressed="view === '2d'" @click="view = '2d'">Два плана</button>
+          </div>
+          <div v-if="view === '3d'" class="seg" role="group" aria-label="Вариант">
+            <button :aria-pressed="variant === 'base'" @click="setVariant('base')">Без ремонта</button>
+            <button :aria-pressed="variant === 'remodel'" @click="setVariant('remodel')">С перепланировкой</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="canvas" :class="view">
+        <template v-if="view === '3d'">
+          <Maquette ref="maq" :apt="st.apt" :plans="plans" :variant="variant" :build-key="st.buildKey"
+                    :highlights="highlights" :selected="sel" :full-walls="fullWalls"
+                    @move="onMove" @select="id => (sel = id)" @walk="onWalk" @look="onLook"
+                    @tour-end="hud = null" @person="onPerson" />
+          <div v-if="st.status === 'solving'" class="live chip chip--live"><span class="spin" />{{ st.phase || 'Считаем' }}</div>
+          <div v-else-if="missing && !hud" class="errbox">
+            <b>{{ variant === 'base' ? 'Без ремонта' : 'С перепланировкой' }} вариант не найден.</b> {{ missing }}
+          </div>
+          <div v-else-if="st.status === 'error'" class="errbox">
+            <b>Не удалось рассчитать {{ st.id }}.</b> {{ st.error }}
+          </div>
+
+          <template v-if="!hud">
+            <div class="modes">
+              <button class="mode" @click="startTour" title="Камера сама проведёт по квартире">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18c3-7 6-10 8-10s5 3 8 10" /><circle cx="12" cy="8" r="2" /></svg>
+                Экскурсия
+              </button>
+              <button class="mode" @click="startWalk" title="Ходите по квартире и переставляйте мебель">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="13" cy="4.5" r="2" /><path d="M10 21l2-6 3 2v4M8 12l3-4 4 2 2 3M12 15l-1-5" /></svg>
+                Прогулка
+              </button>
+              <button class="mode" :class="{ on: placing }" @click="personAt ? lookFromPerson() : startPlacing()"
+                      :title="personAt ? 'Камера на уровне глаз в этой точке' : 'Поставьте человечка на пол'">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="6" r="3" /><path d="M7 21v-6a5 5 0 0 1 10 0v6" /></svg>
+                {{ personAt ? 'Смотреть отсюда' : 'Человечек' }}
+              </button>
+              <button v-if="personAt" class="mode small" @click="startPlacing">Переставить</button>
+              <button class="mode small" :aria-pressed="fullWalls" @click="fullWalls = !fullWalls">
+                {{ fullWalls ? 'Стены в рост' : 'Срез стен' }}
+              </button>
+              <button class="mode small" @click="maq?.replay()">Собрать заново</button>
+            </div>
+            <div v-if="rooms.length > 1" class="rooms" aria-label="Обзор вокруг комнаты">
+              <button v-for="(r, i) in rooms" :key="r.id" class="chip" @click="maq?.focus(r.label[0], r.label[1])">
+                Комната {{ i + 1 }}, {{ fmtArea(r.area) }}
+              </button>
+            </div>
+            <CommandBar class="cmdbar" :apt="st.apt" @run="runActions" />
+            <p v-if="sel" class="selhint">
+              {{ st.apt.furniture.find(f => f.id === sel)?.name }}: тяните мышью, R — повернуть
+              <button class="btn btn--small btn--light" @click="rotateSelected">Повернуть</button>
+            </p>
+          </template>
+          <WalkHud v-else :mode="hud.mode" :locked="hud.locked" :holding="hud.holding" :aim="hud.aim" :touch="touch"
+                   @exit="exitMode" @resume="maq?.lockWalk()" @go="goFromLook"
+                   @grab="maq?.grab()" @rotate="maq?.rotateHeld()" @joy="(x, y) => maq?.setJoystick(x, y)" />
+        </template>
+
+        <template v-else>
+          <div class="twin" :class="{ stacked: wide }">
+            <figure v-for="v in (['base', 'remodel'] as const)" :key="v" :class="{ on: variant === v }" @click="setVariant(v)">
+              <figcaption>
+                <b>{{ v === 'base' ? 'Без ремонта' : 'С перепланировкой' }}</b>
+                <span v-if="st.reports[v] && st.apt.wishes.length">
+                  пожелания {{ st.reports[v]!.wishes.filter(w => w.met).length }} из {{ st.apt.wishes.length }}
+                </span>
+                <span v-if="st.reports[v] && !st.reports[v]!.valid" class="chip chip--bad">нарушения</span>
+              </figcaption>
+              <p v-if="!plans[v] && st.current" class="reason">{{ (st.current?.[v] as { reason?: string })?.reason }}</p>
+              <PlanSvg :apt="st.apt" :plan="plans[v]" :variant="v"
+                       :highlights="v === variant ? highlights : (st.reports[v]?.violations.flatMap(x => x.items) ?? [])"
+                       :selected="sel" @move="p => onMovePlan(v, p)" @select="id => { sel = id; setVariant(v) }" />
+            </figure>
+          </div>
+          <p class="hint2">Оба плана в одном масштабе. Перетаскивайте мебель, стрелки сдвигают на 10 см, R поворачивает.</p>
+        </template>
+      </div>
+    </main>
+
+    <Inspector v-if="st" class="insp" :st="st" :variant="variant" :selected="sel"
+               @variant="setVariant" @select="id => (sel = id)" />
+
+    <ShareDialog v-if="share && st" :st="st" :variant="variant" :shot="share.shot" @close="share = null" />
+  </div>
+</template>
+
+<style scoped>
+.ws {
+  display: grid; height: 100svh; gap: 12px; padding: 10px 12px 12px;
+  grid-template-columns: 250px minmax(0, 1fr) 380px;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-areas: 'top top top' 'rail stage insp';
+}
+.top { grid-area: top; display: flex; align-items: center; gap: 18px; min-height: 44px; }
+.logo { font: 700 18px var(--font-display); letter-spacing: -0.03em; border: 0; background: none; cursor: pointer; padding: 0 4px; }
+.batch { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; }
+.bname { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
+.progress { display: flex; gap: 3px; flex: 0 1 260px; }
+.progress span { flex: 1; height: 6px; border-radius: 3px; background: var(--line); transition: background .3s; }
+.progress .seg-done { background: var(--ok); }
+.progress .seg-error { background: var(--signal); }
+.progress .seg-solving { background: var(--cobalt); animation: blink 1s ease-in-out infinite; }
+@keyframes blink { 50% { opacity: .4; } }
+.pcount { font-size: 13px; color: var(--ink-2); white-space: nowrap; }
+.acts { display: flex; gap: 8px; }
+
+.rail { grid-area: rail; }
+.stage { grid-area: stage; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.insp { grid-area: insp; }
+
+.toolbar { display: flex; justify-content: space-between; align-items: end; gap: 12px; flex-wrap: wrap; padding: 2px 2px 10px; }
+.title h1 { font-size: clamp(20px, 2.2vw, 30px); line-height: 1.05; }
+.facts { font-size: 13px; color: var(--ink-2); }
+.tools { display: flex; gap: 8px; flex-wrap: wrap; }
+
+.canvas { position: relative; flex: 1; min-height: 0; border-radius: var(--r-l); overflow: hidden;
+  background: radial-gradient(120% 90% at 50% 30%, #f5f6f2 0%, var(--paper-2) 100%); }
+.canvas.\32 d { background: var(--board); box-shadow: var(--shadow); overflow: auto; }
+
+.live { position: absolute; top: 14px; left: 14px; font-size: 13px; padding: 6px 12px; }
+.spin { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--cobalt-soft); border-top-color: var(--cobalt); animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.errbox { position: absolute; top: 52px; left: 14px; right: 200px; padding: 12px 14px; border-radius: var(--r-m); background: var(--signal-soft); color: #8e2414; font-size: 14px; }
+
+.modes { position: absolute; top: 14px; right: 14px; display: grid; gap: 6px; justify-items: end; }
+.mode {
+  display: inline-flex; align-items: center; gap: 8px; border: 0; border-radius: 999px; padding: 8px 14px 8px 10px;
+  background: rgb(251 251 248 / .92); box-shadow: var(--shadow); font-weight: 600; font-size: 13.5px; cursor: pointer;
+}
+.mode svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.mode:hover, .mode.on { background: var(--ink); color: var(--board); }
+.mode.small { font-size: 12.5px; padding: 5px 12px; font-weight: 500; box-shadow: none; background: rgb(251 251 248 / .7); }
+.mode.small:hover { background: var(--ink); color: var(--board); }
+.rooms { position: absolute; top: 14px; left: 14px; display: flex; flex-wrap: wrap; gap: 6px; max-width: 50%; }
+.rooms .chip { border: 0; cursor: pointer; background: rgb(251 251 248 / .85); }
+.rooms .chip:hover { background: var(--ink); color: var(--board); }
+.cmdbar { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); width: min(640px, calc(100% - 28px)); }
+.selhint { position: absolute; left: 14px; bottom: 112px; margin: 0; padding: 6px 6px 6px 14px; border-radius: 999px; background: rgb(31 35 38 / .82); color: #fff; font-size: 13px; display: flex; align-items: center; gap: 10px; }
+.btn--light { background: rgb(251 251 248 / .95); border-color: transparent; color: var(--ink); }
+
+.twin { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 14px; min-height: 100%; }
+.twin.stacked { grid-template-columns: 1fr; }
+.twin.stacked figure { min-height: 300px; }
+.twin figure { margin: 0; display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: var(--r-m); border: 1.5px solid transparent; cursor: pointer; min-height: 320px; }
+.twin figure.on { border-color: var(--cobalt); background: #fdfdfb; }
+.twin figcaption { display: flex; align-items: center; gap: 10px; font-size: 13.5px; flex-wrap: wrap; }
+.twin figcaption b { font: 600 14px var(--font-display); }
+.twin :deep(svg.plan) { flex: 1; min-height: 0; }
+.reason { color: var(--signal); margin: 0; font-size: 14px; }
+.hint2 { position: sticky; bottom: 0; margin: 0; padding: 8px 14px; font-size: 12.5px; color: var(--ink-2); background: var(--board); }
+
+@media (max-width: 1100px) {
+  .ws {
+    height: auto; min-height: 100svh;
+    grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto auto;
+    grid-template-areas: 'top' 'rail' 'stage' 'insp';
+  }
+  .stage { height: 78svh; }
+  .insp { max-height: none; }
+  .top { flex-wrap: wrap; gap: 8px 12px; }
+  .batch { order: 3; flex-basis: 100%; }
+}
+@media (max-width: 640px) {
+  .ws { padding: 8px; gap: 10px; }
+  .stage { height: 82svh; }
+  .twin { grid-template-columns: 1fr; }
+  .modes { top: auto; bottom: 128px; right: 10px; }
+  .mode { font-size: 12.5px; padding: 6px 12px 6px 8px; }
+  .mode.small { display: none; }
+  .rooms { max-width: calc(100% - 28px); }
+  .acts .btn { padding: 0 10px; }
+  .selhint { bottom: 170px; }
+}
+</style>

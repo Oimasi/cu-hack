@@ -1,0 +1,105 @@
+@import '@fontsource-variable/unbounded';
+@import '@fontsource-variable/onest';
+
+/*
+  Метраж — архитектурный макет.
+  Бумага чертёжника, пенокартон, бальза. Кобальт — то, что предлагаем мы. Сигнальный красный — то, что мешает.
+*/
+:root {
+  --paper: #e9ebe6;
+  --paper-2: #dfe2dc;
+  --board: #fbfbf8;
+  --ink: #1f2326;
+  --ink-2: #5b6368;
+  --ink-3: #8b9296;
+  --line: #cdd1cb;
+  --wood: #d6b485;
+  --cobalt: #2747e8;
+  --cobalt-soft: #e3e8fd;
+  --signal: #e2412b;
+  --signal-soft: #fbe3de;
+  --ok: #217a4b;
+  --ok-soft: #dcefe3;
+  --glass: #6fa8dc;
+
+  --font-display: 'Unbounded Variable', 'Unbounded', system-ui, sans-serif;
+  --font-ui: 'Onest Variable', 'Onest', system-ui, sans-serif;
+
+  --r-s: 6px;
+  --r-m: 12px;
+  --r-l: 22px;
+  --shadow: 0 1px 0 rgb(31 35 38 / .06), 0 10px 30px -12px rgb(31 35 38 / .22);
+
+  color-scheme: light;
+  font-family: var(--font-ui);
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--ink);
+  background: var(--paper);
+  -webkit-font-smoothing: antialiased;
+  font-variant-numeric: tabular-nums;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body, #app { margin: 0; min-height: 100%; }
+body { min-height: 100svh; }
+button, input, select, textarea { font: inherit; color: inherit; }
+img, svg, canvas { display: block; }
+
+:focus-visible { outline: 2.5px solid var(--cobalt); outline-offset: 2px; border-radius: 4px; }
+
+h1, h2, h3 { font-family: var(--font-display); font-weight: 600; letter-spacing: -0.02em; margin: 0; }
+
+/* кнопки */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: .5em;
+  min-height: 40px; padding: 0 16px; border-radius: 999px; border: 1.5px solid var(--ink);
+  background: transparent; cursor: pointer; font-weight: 600; white-space: nowrap;
+  transition: background .15s, color .15s, border-color .15s, transform .1s;
+}
+.btn:hover { background: var(--ink); color: var(--board); }
+.btn:active { transform: translateY(1px); }
+.btn:disabled { opacity: .45; cursor: not-allowed; background: transparent; color: inherit; }
+.btn--primary { background: var(--cobalt); border-color: var(--cobalt); color: #fff; }
+.btn--primary:hover { background: #1a36c4; border-color: #1a36c4; color: #fff; }
+.btn--quiet { border-color: transparent; }
+.btn--quiet:hover { background: var(--paper-2); color: var(--ink); }
+.btn--small { min-height: 32px; padding: 0 12px; font-size: 13px; }
+.btn--icon { width: 40px; padding: 0; }
+
+.seg { display: inline-flex; padding: 3px; border-radius: 999px; background: var(--paper-2); gap: 2px; }
+.seg button {
+  border: 0; background: transparent; border-radius: 999px; padding: 7px 14px; cursor: pointer;
+  font-weight: 600; font-size: 13.5px; color: var(--ink-2); white-space: nowrap;
+}
+.seg button[aria-pressed='true'] { background: var(--board); color: var(--ink); box-shadow: var(--shadow); }
+
+.field { display: grid; gap: 4px; font-size: 13px; color: var(--ink-2); }
+.input {
+  width: 100%; min-height: 38px; padding: 6px 10px; border-radius: var(--r-s);
+  border: 1.5px solid var(--line); background: var(--board); color: var(--ink);
+}
+.input:focus { outline: none; border-color: var(--cobalt); }
+
+.chip {
+  display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px;
+  font-size: 12.5px; font-weight: 600; background: var(--paper-2); color: var(--ink-2); white-space: nowrap;
+}
+.chip--ok { background: var(--ok-soft); color: var(--ok); }
+.chip--bad { background: var(--signal-soft); color: var(--signal); }
+.chip--live { background: var(--cobalt-soft); color: var(--cobalt); }
+
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* подписи в 3D */
+.scene-tag {
+  font: 600 12px var(--font-ui); padding: 3px 8px; border-radius: 999px;
+  background: rgb(251 251 248 / .88); color: var(--ink); white-space: nowrap; pointer-events: none;
+  box-shadow: 0 2px 8px rgb(0 0 0 / .08);
+}
+.scene-tag--entry { background: var(--cobalt); color: #fff; }
+.scene-tag--room { font-family: var(--font-display); font-weight: 500; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}
