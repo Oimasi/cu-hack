@@ -254,3 +254,12 @@ header .view-controls{margin-left:auto}
 #leave div{display:flex;flex-direction:column;gap:8px}#leave button{border-radius:999px;min-height:44px}
 #new-project{display:none!important}
 #leave{position:fixed;inset:0;margin:auto;height:fit-content;width:min(420px,92vw);max-height:90dvh}
+/* Мягкая загрузка: без россыпи кружочков, планы проявляются плавно */
+#apartments nav button[aria-busy=true]:before,h2 span[aria-busy=true]:before,#apartments summary[aria-busy=true]:after{display:none!important}
+#apartments summary[aria-busy=true] svg{display:block!important}
+#apartments nav button[aria-busy=true] svg{visibility:visible!important}
+main article{animation:fadeup .45s ease both}
+@keyframes fadeup{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+#progress:not(:empty){font-size:13px;color:#6b7d76}
+#progress:not(:empty)::before{content:'';display:inline-block;width:10px;height:10px;margin-right:7px;border:2px solid #c9ded8;border-top-color:var(--pine);border-radius:50%;animation:turn .8s linear infinite;vertical-align:-1px}
+@media(prefers-reduced-motion:reduce){main article{animation:none}}

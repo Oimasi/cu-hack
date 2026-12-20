@@ -43,6 +43,19 @@ function cancelRequest() {
 watch([wishText, draft, () => props.busy], cancelRequest, { deep: true })
 onUnmounted(cancelRequest)
 
+const presets: { name: string; hint: string; set: Record<string, number> }[] = [
+  { name: 'Студия', hint: 'кровать, стол, шкаф, кресло', set: { bed: 1, desk: 1, wardrobe: 1, armchair: 1 } },
+  { name: 'Для двоих', hint: 'кровать, 2 стола, шкаф, диван', set: { bed: 1, desk: 2, wardrobe: 1, sofa: 1 } },
+  { name: 'Семья', hint: '2 кровати, диван, обеденный стол, шкаф', set: { single: 2, sofa: 1, dining: 1, wardrobe: 1, desk: 1 } },
+  { name: 'Мастерская', hint: 'длинный стол, шкаф, кресло, стеллаж', set: { long: 1, wardrobe: 1, armchair: 1, shelving: 1 } },
+]
+const preset = ref(0)
+for (const k of ['armchair', 'shelving', 'dresser', 'nightstand', 'piano']) optional[k] = true
+function applyPreset(i: number) {
+  preset.value = i
+  for (const c of CATALOG) counts[c.kind] = presets[i].set[c.kind] ?? 0
+}
+
 function bump(kind: string, d: number) {
   const next = Math.max(0, Math.min(4, (counts[kind] ?? 0) + d))
   if (d > 0 && total.value >= 14) return
@@ -105,18 +118,24 @@ function onlyFurniture() {
 
     <div class="form">
       <fieldset>
-        <legend>Мебель <span class="count">{{ total }} из 14</span></legend>
-        <ul class="catalog">
-          <li v-for="c in CATALOG" :key="c.kind" :class="{ on: counts[c.kind] }">
-            <span class="cname">{{ c.name }}<small>{{ c.size[0] }}×{{ c.size[1] }}</small></span>
-            <span class="stepper">
-              <button type="button" class="btn btn--small btn--quiet btn--icon" :aria-label="`Меньше: ${c.name}`" @click="bump(c.kind, -1)">−</button>
-              <output>{{ counts[c.kind] ?? 0 }}</output>
-              <button type="button" class="btn btn--small btn--quiet btn--icon" :aria-label="`Больше: ${c.name}`" @click="bump(c.kind, 1)">+</button>
-            </span>
-            <label v-if="counts[c.kind]" class="opt"><input v-model="optional[c.kind]" type="checkbox" /> по желанию</label>
-          </li>
-        </ul>
+        <legend>Мебель <span class="count">{{ total }}</span></legend>
+        <div class="presets">
+          <button v-for="(p, i) in presets" :key="p.name" type="button" class="preset" :aria-pressed="preset === i"
+                  @click="applyPreset(i)"><b>{{ p.name }}</b><small>{{ p.hint }}</small></button>
+        </div>
+        <details class="more">
+          <summary>Изменить набор</summary>
+          <ul class="catalog">
+            <li v-for="c in CATALOG" :key="c.kind" :class="{ on: counts[c.kind] }">
+              <span class="cname">{{ c.name }}</span>
+              <span class="stepper">
+                <button type="button" class="btn btn--small btn--quiet btn--icon" :aria-label="`Меньше: ${c.name}`" @click="bump(c.kind, -1); preset = -1">−</button>
+                <output>{{ counts[c.kind] ?? 0 }}</output>
+                <button type="button" class="btn btn--small btn--quiet btn--icon" :aria-label="`Больше: ${c.name}`" @click="bump(c.kind, 1); preset = -1">+</button>
+              </span>
+            </li>
+          </ul>
+        </details>
       </fieldset>
 
       <fieldset>
@@ -152,6 +171,12 @@ legend { font: 600 16px var(--font-display); margin-bottom: 8px; display: flex; 
 .mini { width: 64px; min-height: 32px; padding: 2px 6px; }
 .range { width: 100%; accent-color: var(--cobalt); }
 .check { display: flex; gap: 8px; align-items: center; font-size: 14px; }
+.presets { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.preset { display: grid; gap: 2px; text-align: left; padding: 10px 12px; border: 1.5px solid var(--line, #d9e2dc); border-radius: 12px; background: #fff; cursor: pointer; font: inherit; }
+.preset small { color: #6b7d76; font-size: 12px; line-height: 1.3; }
+.preset[aria-pressed='true'] { border-color: #1f6f63; background: #eef6f2; }
+.more { margin-top: 10px; }
+.more summary { cursor: pointer; color: #1f6f63; font-weight: 600; font-size: 14px; padding: 6px 0; }
 .catalog { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .catalog li { display: grid; grid-template-columns: 1fr auto; align-items: center; padding: 4px 4px 4px 10px; border-radius: var(--r-s); }
 .catalog li.on { background: var(--board); }

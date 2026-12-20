@@ -113,7 +113,7 @@ async function run(list,edited){
 async function start(file,endpoint,body){
  try{
   if(file?.size>5000000)throw Error('Файл больше 5 МБ')
-   const batch=endpoint?{version:1,unit:'cm',grid:10,apartments:[body]}:file?JSON.parse(await file.text()):await (await fetch('/docs/Metrazh_Start_Data/batch.json',{signal:AbortSignal.timeout(8000)})).json()
+   const batch=endpoint?{version:1,unit:'cm',grid:10,apartments:[body]}:file?JSON.parse((await file.text()).replace(/^\uFEFF/,'')):await (await fetch('/docs/Metrazh_Start_Data/batch.json',{signal:AbortSignal.timeout(8000)})).json()
   const a=batch.apartments
    if(!endpoint&&(batch.version!==1||batch.unit!=='cm'||batch.grid!==10||!Array.isArray(a)||!a.length||a.length>10||a.some(x=>typeof x?.id!=='string'||!x.id.trim())||new Set(a.map(x=>x.id)).size!==a.length))throw Error('Нужен batch.json версии 1: от 1 до 10 квартир с разными ID, сетка 10 см.')
    home.hide()
@@ -269,7 +269,7 @@ function tools(){
  updateProposal(active)
  const editingJob=active
  updateRedraw(active,async file=>{
-  const [apartment]=JSON.parse(await file.text()).apartments
+  const [apartment]=JSON.parse((await file.text()).replace(/^\uFEFF/,'')).apartments
   if(active===editingJob&&!busy)await run([editingJob],apartment)
  })
  const data=current()
