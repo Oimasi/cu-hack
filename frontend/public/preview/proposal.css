@@ -1,0 +1,52 @@
+#command #proposal-open{width:auto;padding:0 14px;font-size:14px;margin:6px 6px 0 0;color:var(--accent)}
+#proposal{width:min(920px,100%);height:94dvh;margin:auto;padding:0;border-radius:16px;overscroll-behavior:contain}
+.proposal-tools{display:flex;align-items:center;gap:8px;position:sticky;top:0;background:#eef4f1;padding:12px 20px;z-index:1}
+.proposal-tools select{width:auto;margin-right:auto;cursor:pointer}
+.proposal-tools button:last-child{font-size:23px;padding:4px 12px}
+#proposal-sheet{padding:clamp(16px,4vw,48px);background:white;line-height:1.45;font-variant-numeric:tabular-nums}
+.proposal-date,.proposal-total{color:var(--pine);font-weight:600;border-top:3px solid;padding-top:12px}
+.proposal-date{display:flex;justify-content:space-between;font-size:14px;gap:8px}
+#proposal-sheet h2{display:block;font:normal clamp(27px,4vw,42px)/1.12 Georgia,serif;margin:20px 0 5px}
+#proposal-sheet h3{margin:0 0 10px;font-size:18px}
+.proposal-overview{display:grid;grid-template-columns:55% 1fr;gap:24px;align-items:center;margin:24px 0}
+.proposal-plan svg{display:block;width:100%;height:315px;pointer-events:none}
+.proposal-plan .furn{visibility:visible}
+.proposal-plan :is(.dim,.diff){opacity:1}
+#proposal-sheet ul{list-style:none;padding:0;margin:0;font-size:14px}
+#proposal-sheet li{padding-block:7px;border-top:1px solid var(--line)}
+#proposal-sheet li b{display:block;font-size:13px}
+#proposal-sheet li b:not(.warning),#proposal-sheet a{color:var(--pine)}
+#proposal-sheet table{width:100%;border-collapse:collapse;font-size:14px;text-align:right}
+#proposal-sheet :is(th,td){padding:6px;border-top:1px solid var(--line)}
+#proposal-sheet :is(th,td):first-child{text-align:left;padding-left:0;width:52%}
+#proposal-sheet :is(th,td):last-child{text-align:center;width:86px}
+#proposal-sheet small{display:block;font-size:13px;color:#536965}
+#proposal-sheet label{min-height:44px;justify-content:center;cursor:pointer}
+#proposal-sheet input{width:19px;height:19px;accent-color:var(--pine)}
+.proposal-total{margin-top:8px;text-align:right}
+@media screen and (max-width:640px){
+ #proposal{height:100dvh;border-radius:0}
+ .proposal-tools{padding:8px;gap:6px}
+ .proposal-tools select{width:100%;font-size:16px}
+ .proposal-tools button{flex:none;padding-inline:7px;height:44px}
+ .proposal-overview{display:block;margin:16px 0 24px}
+ .proposal-plan svg{height:240px;margin-bottom:12px}
+ #proposal-sheet table{font-size:13px}
+ #proposal-sheet :is(th,td){padding:4px 2px}
+ #proposal-sheet :is(th,td):first-child{width:45%}
+ #proposal-sheet :is(th,td):last-child{width:46px}
+ .proposal-total{text-align:left}
+}
+@media(prefers-reduced-motion:reduce){#proposal{animation:none}}
+@media print{
+ body:has(#proposal[open]){display:block!important;background:white;height:auto!important;overflow:visible!important}
+ body:has(#proposal[open])>:not(#proposal-sheet),#proposal::backdrop,.proposal-tools,#proposal-sheet tr>:last-child{display:none!important}
+ #proposal-sheet{padding:0;font-size:10pt}
+ #proposal-sheet h2{font-size:24pt}
+ #proposal-sheet :is(table,small,ul){font-size:9pt}
+ #proposal-sheet :is(th,td){padding:4px}
+ #proposal-sheet tr,.proposal-overview{break-inside:avoid}
+ #proposal-sheet h3{break-after:avoid}
+ .proposal-plan svg{height:75mm}
+ .proposal-overview{margin:12px 0}
+}

@@ -15,6 +15,7 @@ from pydantic import Field, model_validator
 
 from models import Apartment, Generated, Model
 from photo import PHOTO_PROMPT
+from photo_scene import SCENE_PROMPT, perspective
 from rooms import design
 
 
@@ -155,15 +156,19 @@ def extract(source: Description) -> Apartment:
 
 
 def extract_with_warnings(source: Description) -> Extraction:
-    prompt = PROMPT + (PHOTO_PROMPT if source.image else '') + (ANSWERS if source.answers else '')
+    prompt = PROMPT + (PHOTO_PROMPT + SCENE_PROMPT if source.image else '') + (ANSWERS if source.answers else '')
     obj = _request(source, prompt, timeout=25, tokens=3000 if source.image else 2200)
     if obj.get('error') == 'missing_data':
         raise failure(422, 'missing_data', 'Укажите недостающие размеры и проёмы или разрешите выбрать их автоматически.')
     try:
         warnings = obj.pop('warnings', [])
         placements = obj.pop('placements', []) if source.image else []
+        view = obj.pop('view', None) if source.image else None
         count = obj.pop('design_rooms', None)
         apartment = Apartment(id=uuid4().hex, **obj)
+        if view == 'perspective':
+            placements, notes = perspective(apartment, placements)
+            warnings = warnings[:32 - len(notes)] + notes
         if not source.image and not apartment.walls and type(count) is int and 2 <= count <= 4:
             apartment = design(apartment, count)
             if not isinstance(warnings, list):

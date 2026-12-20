@@ -7,6 +7,7 @@ from facing import orient
 from geometry import validate
 from layouts import proposals
 from meeting import arrange_group
+from commercial import arrange
 from photo import preserve
 from models import Apartment, Selection
 from solver import place
@@ -33,6 +34,19 @@ def generate_apartment(selection: Selection) -> Apartment:
 
 def best_plan(apt: dict, variant: str, emit=None):
     base = variant == 'base'
+    if not base:
+        # Перегородки могут исчезнуть, поэтому сравниваем только с внешним контуром.
+        xs, ys = zip(*apt['outline'])
+        width, height = max(xs) - min(xs), max(ys) - min(ys)
+        for item in apt['furniture']:
+            if not item['required']:
+                continue
+            w, d = item['size']
+            label = f'«{item["name"][:100]}» ({w}×{d} см)'
+            if max(w, d) < 60:
+                return {'reason': f'У предмета {label} нет стороны длиной хотя бы 60 см для подхода.'}, None
+            if not ((w <= width and d <= height) or (d <= width and w <= height)):
+                return {'reason': f'{label} не помещается в габариты квартиры {width}×{height} см даже с поворотом.'}, None
     deadline = monotonic() + (2.5 if base else 5.5)
     best = None
     complete = 0
@@ -47,7 +61,8 @@ def best_plan(apt: dict, variant: str, emit=None):
             if base:
                 reason = empty['violations'][0]['message']
             continue
-        group = arrange_group(apt, variant, changes, min(deadline, monotonic() + 0.12))
+        group_deadline = min(deadline, monotonic() + 0.12)
+        group = arrange(apt, variant, changes, group_deadline) or arrange_group(apt, variant, changes, group_deadline)
         if group:
             checked = validate(apt, variant, group)
             rank = sum(w['met'] for w in checked['wishes']), len(group['items']), float('inf')

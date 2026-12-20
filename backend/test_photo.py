@@ -2,6 +2,7 @@ from copy import deepcopy
 
 from geometry import validate
 from photo import preserve
+from test_meeting import room
 
 
 def item(id, x, y, angle=0):
@@ -70,3 +71,19 @@ def test_partial_photo_keeps_known_position_and_uses_existing_required_item():
     photo = [item('A', 0, 240), item('B', None, 0)]
     assert preserve(apt, photo, solution)
     assert solution['result']['base']['items'] == [photo[0], item('B', 320, 0)]
+
+
+def test_valid_but_scattered_photo_does_not_break_group():
+    apt = room(760, 560, (320, 140))
+    photo = [item('t', 220, 20), *(item(str(i), 40 + i * 90, 460, 180) for i in range(8))]
+    base = dict(items=photo)
+    assert validate(apt, 'base', base)['valid']
+    solution = dict(result=dict(base=base), reports={})
+    preserve(apt, photo, solution)
+    table, *chairs = solution['result']['base']['items']
+    assert table == item('t', 220, 210)
+    assert {(c['y'], c['angle']) for c in chairs} == {(140, 0), (360, 180)}
+    assert solution['reports']['base']['valid']
+    shifted = [dict(p, x=p['x'] + 30) for p in [table, *chairs]]
+    preserve(apt, shifted, solution)
+    assert solution['result']['base']['items'] == shifted

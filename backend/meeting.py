@@ -36,20 +36,56 @@ def _group(table, chairs, sizes, vertical, ends, gap):
     return items
 
 
-def arrange_group(apt: dict, variant: str, changes: dict, deadline: float) -> dict | None:
-    if monotonic() >= deadline:
-        return None
+def identify_group(apt):
+    meeting = ('конферен', 'переговор', 'совещан', 'митинг', 'conference', 'meeting', 'boardroom')
+    hall = any(s in (apt.get('name') or '').casefold() for s in meeting)
     chairs, tables = [], []
     for item in apt['furniture']:
-        name = item['name'].casefold()
+        name = item.get('name', '').casefold()
         if any(s in name for s in ('стул', 'стуль', 'кресл', 'chair')):
             chairs.append(item['id'])
-        elif ('стол' in name or 'table' in name) and any(
-                s in name for s in ('конференц', 'переговор', 'обеден', 'dining', 'conference', 'meeting')):
-            tables.append(item['id'])
+        elif 'стол' in name or 'table' in name:
+            explicit = any(s in name for s in meeting)
+            dining = 'обеден' in name or 'dining' in name
+            large = max(item['size']) >= 180 and min(item['size']) >= 80
+            if explicit or dining or hall or (large and not any(s in name for s in ('рабоч', 'письмен', 'desk'))):
+                tables.append((explicit, dining, item))
+    if not tables or len(chairs) < 2:
+        return None
+    tables.sort(key=lambda t: (t[0], t[2]['size'][0] * t[2]['size'][1]), reverse=True)
+    explicit, dining, table = tables[0]
+    if len(tables) > 1 and tables[1][0] == explicit:
+        return None
+    if not (explicit or hall or dining) and len(chairs) < 4:
+        return None
+    return table['id'], chairs, explicit or hall or not dining
+
+
+def _place_extras(apt, variant, plan, extras, bounds, deadline):
+    left, bottom, right, top = bounds
+    for item in extras:
+        w, h = (n // 10 for n in item['size'])
+        for x, y, angle in ((left, bottom, 0), (right-w, bottom, 0), (left, top-h, 180),
+                            (right-w, top-h, 180), (left, (bottom+top-w)//2, 270),
+                            (right-h, (bottom+top-w)//2, 90)):
+            if monotonic() >= deadline:
+                return False
+            plan['items'].append(dict(id=item['id'], x=x*10, y=y*10, angle=angle))
+            if geometry.validate(apt, variant, plan, partial=True)['valid']:
+                break
+            plan['items'].pop()
         else:
-            return None
-    if len(tables) != 1 or len(chairs) < 2:
+            return False
+    return True
+
+
+def arrange_group(apt: dict, variant: str, changes: dict, deadline: float) -> dict | None:
+    group = identify_group(apt)
+    if not group or monotonic() >= deadline:
+        return None
+    table, chairs, conference = group
+    extras = [f for f in apt['furniture'] if f['id'] != table and f['id'] not in chairs]
+    if extras and not conference:
         return None
     try:
         layout, windows = geometry._apartment_layout(apt, variant, changes)
@@ -57,7 +93,6 @@ def arrange_group(apt: dict, variant: str, changes: dict, deadline: float) -> di
     except geometry._Invalid:
         return None
 
-    table = tables[0]
     near = {w['items'][0] for w in apt['wishes'] if w['type'] == 'near_window' and windows}
     best, score = None, -1
     for room, _ in sorted(layout.rooms, key=lambda r: -r[0].bit_count()):
@@ -94,6 +129,8 @@ def arrange_group(apt: dict, variant: str, changes: dict, deadline: float) -> di
                     if not possible:
                         continue
                     plan = {**changes, 'items': items}
+                    if extras and not _place_extras(apt, variant, plan, extras, (left, bottom, right, top), deadline):
+                        continue
                     report = geometry.validate(apt, variant, plan)
                     if report['valid']:
                         met = sum(r['met'] for r in report['wishes'])

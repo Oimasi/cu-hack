@@ -157,6 +157,7 @@ export function reshape(d: Draft, outline: Pt[]): Draft {
   const walls = d.walls.map(w => {
     const [x, y, u, v] = w.line
     const line: Seg = [...end(x, y), ...end(u, v)]
+    if (line.every((n, i) => n === w.line[i])) return w
     return { ...w, line, door: w.door && opening(line, lengthOf(w.door)) }
   })
   return { ...d, outline, entry: d.entry && follow(d.entry), windows: d.windows.map(follow), walls }
