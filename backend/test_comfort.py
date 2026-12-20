@@ -1,13 +1,18 @@
-import json
-from pathlib import Path
-
 from planning import best_plan
 from solver import _Floor
 
 
 def test_remodel_groups_furniture_and_keeps_bed_clear_of_windows():
-    source = Path(__file__).parents[1] / 'docs/Metrazh_Start_Data/batch.json'
-    apt = json.loads(source.read_text(encoding='utf8'))['apartments'][-1]
+    apt = {
+        'outline': [[0, 0], [650, 0], [650, 440], [0, 440]], 'entry': [0, 170, 0, 260],
+        'windows': [[650, 230, 650, 370], [80, 0, 220, 0]],
+        'walls': [dict(id='w', load_bearing=True, line=[280, 0, 280, 440], door=[280, 180, 280, 260])],
+        'furniture': [dict(id=key, name=name, size=[w, h], required=key not in ('C', 'A'))
+                      for key, name, w, h in [('B', 'Двуспальная кровать', 160, 200), ('W', 'Шкаф', 150, 60),
+                                              ('D', 'Письменный стол', 120, 60), ('T', 'Обеденный стол', 140, 80),
+                                              ('C', 'Диван', 200, 90), ('A', 'Кресло', 80, 80)]],
+        'wishes': [dict(id='1', type='near_window', items=['D']), dict(id='2', type='separate', items=['B', 'T'])],
+    }
     plan, report = best_plan(apt, 'remodel')
     assert report['valid'] and all(w['met'] for w in report['wishes'])
     floor = _Floor(apt, plan)
