@@ -1,4 +1,4 @@
-import {measure,price,changes,months,balance,labor,purchases,inventory} from './estimate.js'
+import {measure,price,changes,months,balance,labor,purchases,inventory,finishing} from './estimate.js'
 import {restaurant} from './restaurant.js'
 import {rates} from './rates.js'
 
@@ -46,3 +46,12 @@ equal(months(10800,'0','0'),null)
 equal(balance(10800,'10000'),-800)
 equal(balance(10800,'11000'),200)
 equal(balance(10800,''),null)
+
+equal(finishing([[0,0],[400,0],[400,300],[200,300],[200,200],[0,200]]),{area:10,rate:1800,sum:18000})
+const apartment={a:{furniture:[{id:'D',name:'Письменный стол'}]},result:{remodel:{items:[{id:'D'}]}}}
+equal(purchases(inventory(apartment),'remodel').sum,12900)
+const product={name:'Стол партнёра',url:'https://example.org/desk',price:12200}
+apartment.appearances={D:{product}}
+const [desk]=inventory(apartment)
+equal([desk.name,desk.product.url,desk.price],[product.name,product.url,12200])
+equal(purchases(inventory(apartment,{[desk.key]:{owned:true}}),'remodel').sum,0)
