@@ -10,7 +10,8 @@ const message=e=>e.name==='TimeoutError'?'Сервер не ответил за 
 
 function progress(){
  const ready=jobs.filter(j=>j.original).length,errors=jobs.filter(j=>j.error).length
- $('#progress').textContent=`${jobs[0]?.source||''} · ${ready} из ${jobs.length}${errors?' · Ошибок: '+errors:''}`
+ const source=jobs[0]?.source
+ $('#progress').textContent=[source,busy&&`${ready} из ${jobs.length}`,errors&&`Ошибок: ${errors}`].filter(Boolean).join(' · ')
  if(busy){const bar=document.createElement('progress');bar.max=jobs.length;bar.value=jobs.filter(j=>j.original||j.error).length;bar.setAttribute('aria-label','Обработано квартир');$('#progress').append(bar)}
  $('#save').disabled=!jobs.length||ready!==jobs.length
  $('#edit').disabled=busy||!active?.work
@@ -62,7 +63,7 @@ async function start(file){
   const a=batch.apartments
   if(batch.version!==1||batch.unit!=='cm'||batch.grid!==10||!Array.isArray(a)||!a.length||a.length>10||a.some(x=>typeof x?.id!=='string'||!x.id.trim())||new Set(a.map(x=>x.id)).size!==a.length)throw Error('Нужен batch.json версии 1: от 1 до 10 квартир с разными ID, сетка 10 см.')
   controller?.abort();controller=new AbortController();$('#notice').textContent=''
-  jobs=a.map(input=>({input,source:file?.name||'Примеры'}))
+  jobs=a.map(input=>({input,source:file?.name||''}))
   $('nav').replaceChildren(...jobs.map(j=>{
    const b=document.createElement('button');b.title=`${j.input.id} · ${j.input.name??'Без названия'}`;b.innerHTML=`<span>${esc(b.title)}</span><small></small>`;b.onclick=()=>choose(j);return b
   }))
@@ -71,7 +72,6 @@ async function start(file){
 }
 $('#open').onclick=()=>$('#file').click()
 $('#file').onchange=e=>{if(e.target.files.length)start(e.target.files[0]);e.target.value=''}
-$('#demo').onclick=()=>start()
 $('#save').onclick=()=>{
  const link=document.createElement('a');link.download='results.json'
  link.href=URL.createObjectURL(new Blob([JSON.stringify({results:jobs.map(j=>j.original.result)},null,2)],{type:'application/json'}));link.click();setTimeout(()=>URL.revokeObjectURL(link.href),3000)
@@ -89,7 +89,7 @@ function report(data,v){
  const issues=r.violations.map(t=>`<p class="warning">${esc(t.items.map(id=>describe(a,id)).join(', '))} ${esc(t.message)}</p>`).join('')
  return issues+(r.wishes.length?`<h3>Пожелания · ${r.wishes.filter(x=>x.met).length} из ${r.wishes.length}</h3>`:'')+r.wishes.map(t=>{
   const w=a.wishes.find(x=>x.id===t.id)
-  return `<div class="wish ${t.met?'':'miss'}"><b>${t.met?'✓':'×'}</b><div>${esc(w?`${types[w.type]}: ${w.items.map(id=>describe(a,id)).join(', ')}`:t.id)}<small>${esc(t.message)}</small></div></div>`
+  return `<div class="wish ${t.met?'':'miss'}"><b>${t.met?'✓':'×'}</b><div>${esc(w?`${types[w.type]}: ${w.items.map(id=>describe(a,id)).join(', ')}`:t.id)}${t.met&&w?'':`<small>${esc(t.message)}</small>`}</div></div>`
  }).join('')
 }
 function assemble(fig,items,old,from,elapsed,reverse){
@@ -127,7 +127,7 @@ function render(enter=false){
   const el=$(`article[data-v=${v}]`),fig=el.querySelector('figure'),p=data.result[v],r=data.reports[v],bad=r?.violations.flatMap(t=>t.items)||[]
   const status=el.querySelector('h2 span');status.textContent=p?.reason?'Нет решения':!r?data.fail?.[v]?'Нет проверки':active.phase||'Проверка…':!r.valid?`Нарушений: ${r.violations.length}`:`✓ Мебель ${p.items.length}/${a.furniture.length}`
   status.classList.toggle('warning',!!p?.reason||r?.valid===false||!!data.fail?.[v])
-  const summary=el.querySelector('.summary');summary.textContent=p?.reason||r?.violations[0]?.message||(!p?'':i?`Демонтаж: ${p.remove?.length||0} · Монтаж: ${p.add?.length||0}`:'Исходные стены сохранены');summary.classList.toggle('warning',!!p?.reason||r?.valid===false)
+  const summary=el.querySelector('.summary');summary.textContent=p?.reason||r?.violations[0]?.message||(!p?'':i?`Демонтаж: ${p.remove?.length||0} · Монтаж: ${p.add?.length||0}`:'');summary.classList.toggle('warning',!!p?.reason||r?.valid===false)
   const positions=f=>new Map([...f.querySelectorAll('.item')].map(node=>[node.dataset.id,node.getAttribute('transform')]))
   const first=!fig.firstChild,old=positions(fig)
   if(!drag||drag.v!==v){
@@ -155,7 +155,7 @@ document.querySelectorAll('aside input').forEach(el=>el.onchange=()=>{
 function tools(){
  $('#rotate').hidden=!selected
  const it=selected&&active.work.result[selected.v].items[selected.i]
- $('#hint').textContent=it?`${describe(active.work.a,it.id)} · ${it.x}, ${it.y} см · ${it.angle}°`:'Выберите предмет и перетащите его или двигайте стрелками с шагом 10 см.'
+ $('#hint').textContent=it?`${describe(active.work.a,it.id)} · ${it.x}, ${it.y} см · ${it.angle}°`:''
 }
 async function check(v){
  const j=active,data=j.work

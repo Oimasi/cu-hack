@@ -2,7 +2,7 @@
 <link rel="icon" href="data:,"><link rel="stylesheet" href="/preview/style.css">
 <header><strong><svg width="31" height="31" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="3"><path d="M2 30V3H30V30H19V12H12V30Z"/></svg>Метраж</strong>
 <input hidden type="file" accept=".json,application/json" id="file"><button class="primary" id="open">↑ Загрузить batch.json</button>
-<button id="demo">Примеры</button><span id="progress" role="status"></span><button disabled id="save" title="Только первоначальный расчёт всего файла, без ручных правок">↓ Скачать results.json</button></header>
+<button disabled id="save" title="Только первоначальный расчёт всего файла, без ручных правок">↓ Скачать results.json</button><span id="progress" role="status"></span></header>
 <div role="alert" id="notice"></div><nav aria-label="Квартиры"></nav>
 <section><h1>Планировки</h1><small id="area"></small><aside><label><input checked type="checkbox" value="dim">Размеры</label><label><input checked type="checkbox" value="furn">Мебель</label><label><input checked type="checkbox" value="diff">Изменения</label></aside>
 <div class="zoom"><button id="minus" aria-label="Уменьшить">−</button><button id="fit" title="Вписать оба плана">100%</button><button id="plus" aria-label="Увеличить">+</button></div><button id="edit" disabled>Настроить квартиру</button></section>
