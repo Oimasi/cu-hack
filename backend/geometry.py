@@ -28,7 +28,7 @@ def _fields(value, keys):
 
 def _coordinates(value, n):
     if not isinstance(value, list) or len(value) != n or not all(
-        _grid(v) and 0 <= v <= 1000 for v in value
+        _grid(v) and 0 <= v <= 2000 for v in value
     ):
         raise _Invalid("structure", "Координаты контура, стен и проёмов должны лежать на сетке 10 см")
     return tuple(v // 10 for v in value)

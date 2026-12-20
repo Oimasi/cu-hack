@@ -48,6 +48,20 @@ def test_generation_limits():
             assert response.status_code == 422
 
 
+def test_large_personal_plan_keeps_dimensions():
+    apt = dict(id='large', name='Просторная квартира',
+               outline=[[0, 0], [1000, 0], [1000, 1500], [0, 1500]],
+               entry=[450, 0, 540, 0], windows=[[400, 1500, 620, 1500]], walls=[],
+               furniture=[dict(id='D', name='Стол', size=[180, 80], required=True)],
+               wishes=[dict(id='w', type='near_window', items=['D'])])
+    with TestClient(app) as client:
+        response = client.post('/api/solve', json=apt)
+        assert response.status_code == 200
+        data = response.json()
+        assert data['reports']['base']['valid'] and data['reports']['base']['wishes'][0]['met']
+        assert data['result']['base']['items'][0]['y'] > 1000
+
+
 def test_stream_preview_and_export():
     with TestClient(app) as client:
         response = client.post('/api/generate/stream', json={'furniture': [

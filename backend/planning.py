@@ -60,14 +60,15 @@ def best_plan(apt: dict, variant: str, emit=None):
         if not report['valid']:
             reason = report['violations'][0]['message']
             continue
-        score = sum(w['met'] for w in report['wishes']), len(plan['items']), *scores[0][2:]
+        quality = scores[0][2] - 25 * len(changes.get('add', []))
+        score = sum(w['met'] for w in report['wishes']), len(plan['items']), quality, *scores[0][3:]
         if best is None or score > best[0]:
             if emit and best is not None:
                 emit({'type': 'preview', 'variant': variant, 'plan': plan})
             best = score, plan, report
         if score[:2] == (len(apt['wishes']), len(apt['furniture'])):
             complete += 1
-        if complete >= 3 or (complete and monotonic() - started > 0.65):
+        if complete >= 6 or (complete and monotonic() - started > 1.25):
             break
     if not best:
         return {'reason': reason[:500]}, None

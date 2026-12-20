@@ -8,7 +8,7 @@ class Model(BaseModel):
 
 
 Text = Annotated[str, Field(min_length=1, max_length=500)]
-Coord = Annotated[int, Field(ge=0, le=1000, multiple_of=10)]
+Coord = Annotated[int, Field(ge=0, le=2000, multiple_of=10)]
 Point = Annotated[list[Coord], Field(min_length=2, max_length=2)]
 Size = Annotated[list[Annotated[int, Field(gt=0, le=10000, multiple_of=10)]],
                  Field(min_length=2, max_length=2)]

@@ -6,7 +6,7 @@
         "properties": {
           "entry": {
             "items": {
-              "maximum": 1000.0,
+              "maximum": 2000.0,
               "minimum": 0.0,
               "multipleOf": 10.0,
               "type": "integer"
@@ -39,7 +39,7 @@
           "outline": {
             "items": {
               "items": {
-                "maximum": 1000.0,
+                "maximum": 2000.0,
                 "minimum": 0.0,
                 "multipleOf": 10.0,
                 "type": "integer"
@@ -64,7 +64,7 @@
           "windows": {
             "items": {
               "items": {
-                "maximum": 1000.0,
+                "maximum": 2000.0,
                 "minimum": 0.0,
                 "multipleOf": 10.0,
                 "type": "integer"
@@ -404,7 +404,7 @@
         "properties": {
           "door": {
             "items": {
-              "maximum": 1000.0,
+              "maximum": 2000.0,
               "minimum": 0.0,
               "multipleOf": 10.0,
               "type": "integer"
@@ -416,7 +416,7 @@
           },
           "line": {
             "items": {
-              "maximum": 1000.0,
+              "maximum": 2000.0,
               "minimum": 0.0,
               "multipleOf": 10.0,
               "type": "integer"
@@ -681,7 +681,7 @@
         "properties": {
           "door": {
             "items": {
-              "maximum": 1000.0,
+              "maximum": 2000.0,
               "minimum": 0.0,
               "multipleOf": 10.0,
               "type": "integer"
@@ -699,7 +699,7 @@
           },
           "line": {
             "items": {
-              "maximum": 1000.0,
+              "maximum": 2000.0,
               "minimum": 0.0,
               "multipleOf": 10.0,
               "type": "integer"
