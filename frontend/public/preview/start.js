@@ -173,10 +173,9 @@ export function mountStart({onFile,onDemo,onCreate}){
    const res=await fetch(new URL(path,import.meta.url),{signal:AbortSignal.timeout(10000)})
    if(!res.ok)throw Error();return res.json()
   }))
-  sample=batch.apartments.find(a=>a.id==='A02');result=results.results.find(r=>r.id==='A02')
-  if(!result?.base.items||!sample)throw Error()
-  // Витрина: аккуратная перепланировка без лишних перегородок и дверей (проверена /api/validate)
-  result={...result,remodel:{items:[{id:'B',x:560,y:200,angle:90},{id:'W',x:700,y:10,angle:90},{id:'C',x:0,y:110,angle:270},{id:'D1',x:0,y:480,angle:180},{id:'D2',x:120,y:480,angle:180},{id:'R',x:290,y:500,angle:180}],remove:['w1'],add:[{line:[460,0,460,540],door:[460,400,460,490]}]}}
+  result=results.results.filter(r=>r.base.items&&r.remodel.items).sort((a,b)=>b.remodel.items.length-a.remodel.items.length)[0]
+  sample=batch.apartments.find(a=>a.id===result?.id)
+  if(!sample)throw Error()
   if(dialog.open)draw()
  }
  $('.switch').hidden=true
