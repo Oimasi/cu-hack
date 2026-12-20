@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Action } from '../commands'
-import { computeRooms, fmtArea, rotated, totalArea, wallsFor } from '../geometry'
+import { bbox, computeRooms, fmtArea, planViewBox, rotated, totalArea, wallsFor, type Box } from '../geometry'
 import {
   download, exportResults, inputsChanged, moveItem, planOf, recalc, selected, state, toast,
 } from '../store'
@@ -10,6 +10,7 @@ import type { Furniture, Placed, Variant } from '../types'
 import AptRail from './AptRail.vue'
 import CommandBar from './CommandBar.vue'
 import Inspector from './Inspector.vue'
+import ItemCard from './ItemCard.vue'
 import Maquette from './Maquette.vue'
 import MiniMap from './MiniMap.vue'
 import PlanSvg from './PlanSvg.vue'
@@ -20,10 +21,15 @@ const emit = defineEmits<{ add: [] }>()
 
 const st = computed(() => selected())
 const variant = ref<Variant>('base')
-const view = ref<'3d' | '2d'>('3d')
+const view = ref<'3d' | '2d' | 'compare'>('3d')
 const fullWalls = ref(false)
 const sel = ref('')
+const cardOpen = ref(false)
 const maq = ref<InstanceType<typeof Maquette>>()
+const canvas = ref<HTMLDivElement>()
+const byApartment = new Map<string, Record<string, string>>()
+const colors = ref<Record<string, string>>({})
+const selectedItem = computed(() => st.value?.apt.furniture.find(f => f.id === sel.value))
 const share = ref<{ shot: string } | null>(null)
 const hud = ref<({ mode: 'walk' | 'look' | 'tour' } & WalkState) | null>(null)
 const pose = ref<WalkPose>()
@@ -59,12 +65,108 @@ const canExport = computed(() => !state.running && state.apartments.some(a => a.
 
 function setVariant(v: Variant) { userPicked = true; variant.value = v }
 
+function selectItem(id: string) {
+  userPicked = true
+  sel.value = id
+  cardOpen.value = true
+}
+function closeCard() {
+  cardOpen.value = false
+  sel.value = ''
+}
+function replaceItem(size: Furniture['size']) {
+  if (!st.value || !selectedItem.value) return
+  selectedItem.value.size = [...size]
+  inputsChanged(st.value)
+}
+function cardPosition() {
+  if (view.value !== '2d') return maq.value?.screenPos(sel.value) ?? null
+  const rect = canvas.value?.querySelector('figure.on .item.sel .item-body')?.getBoundingClientRect()
+  if (!rect) return null
+  return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+}
+
+// Ползунок меняет только видимую часть макета. Оба слоя занимают всю область.
+const split = ref(50)
+const initialBox = computed(() => st.value ? planViewBox(bbox(st.value.apt.outline)) : undefined)
+const zoomBox = ref<Box>()
+const topBox = computed(() => view.value === 'compare' ? zoomBox.value ?? initialBox.value : undefined)
+const pointers = new Map<number, PointerEvent>()
+let tapped = ''
+
+watch(view, () => {
+  pointers.clear()
+  if (hud.value) exitMode()
+  closeCard()
+  placing.value = false
+  if (view.value === '2d') personAt.value = null
+})
+
+function slide(e: PointerEvent) {
+  const el = e.currentTarget as HTMLElement
+  if (e.type === 'pointerdown') el.setPointerCapture(e.pointerId)
+  if (!el.hasPointerCapture(e.pointerId)) return
+  const r = canvas.value!.getBoundingClientRect()
+  split.value = Math.max(0, Math.min(100, (e.clientX - r.left) / r.width * 100))
+}
+function slideKey(e: KeyboardEvent) {
+  const positions: Record<string, number> = { ArrowLeft: split.value - 5, ArrowRight: split.value + 5, Home: 0, End: 100 }
+  if (!Object.hasOwn(positions, e.key)) return
+  e.preventDefault()
+  split.value = Math.max(0, Math.min(100, positions[e.key]))
+}
+function zoom(e: WheelEvent) {
+  if (!topBox.value) return
+  e.preventDefault()
+  transformBox(e.clientX, e.clientY, Math.exp(e.deltaY * 0.0015))
+}
+
+// Оставляем точку под курсором или серединой щипка на том же месте плана.
+function transformBox(x: number, y: number, factor: number, dx = 0, dy = 0) {
+  const b = topBox.value, base = initialBox.value
+  if (!b || !base || !canvas.value) return
+  const r = canvas.value.getBoundingClientRect()
+  const scale = Math.max(b.w / r.width, b.h / r.height)
+  const w = Math.max(base.w / 6, Math.min(base.w * 2, b.w * factor))
+  const h = w * base.h / base.w
+  zoomBox.value = {
+    x: b.x + (b.w - w) / 2 + ((x - r.left - r.width / 2) * (1 - w / b.w) - dx) * scale,
+    y: b.y + (b.h - h) / 2 + ((y - r.top - r.height / 2) * (1 - w / b.w) - dy) * scale,
+    w, h,
+  }
+}
+function gestureStart(e: PointerEvent) {
+  tapped = ''
+  ;(e.currentTarget as Element).setPointerCapture(e.pointerId)
+  pointers.set(e.pointerId, e)
+}
+function gestureMove(e: PointerEvent) {
+  const prev = pointers.get(e.pointerId)
+  if (!prev) return
+  const dx = e.clientX - prev.clientX, dy = e.clientY - prev.clientY
+  if (tapped && Math.hypot(dx, dy) < 5) return
+  tapped = ''
+  pointers.set(e.pointerId, e)
+  const other = [...pointers.values()].find(p => p.pointerId !== e.pointerId)
+  if (!other) return transformBox(e.clientX, e.clientY, 1, dx, dy)
+  const distance = (p: PointerEvent) => Math.max(1, Math.hypot(p.clientX - other.clientX, p.clientY - other.clientY))
+  transformBox((e.clientX + other.clientX) / 2, (e.clientY + other.clientY) / 2, distance(prev) / distance(e), dx / 2, dy / 2)
+}
+function gestureEnd(e: PointerEvent) {
+  pointers.delete(e.pointerId)
+  if (tapped && e.type === 'pointerup') selectItem(tapped)
+  tapped = ''
+}
+
 // Сначала собираем вариант без ремонта, затем показываем, что меняет перепланировка.
 watch(() => [st.value?.id, st.value?.status] as const, ([id, status], old) => {
   if (id !== old?.[0]) {
+    zoomBox.value = undefined
+    colors.value = byApartment.get(id ?? '') ?? Object.create(null)
+    if (id) byApartment.set(id, colors.value)
     userPicked = false
     variant.value = 'base'
-    sel.value = ''
+    closeCard()
     personAt.value = null
     placing.value = false
     hud.value = null
@@ -93,10 +195,10 @@ function rotateSelected() {
 
 function onKey(e: KeyboardEvent) {
   if (hud.value) return
+  if (e.key === 'Escape') closeCard()
   const t = e.target as HTMLElement
   if (t.closest('input, textarea, select, [contenteditable]')) return
   if ((e.key === 'r' || e.key === 'R' || e.key === 'к' || e.key === 'К') && view.value === '3d') { e.preventDefault(); rotateSelected() }
-  if (e.key === 'Escape') sel.value = ''
 }
 onMounted(() => window.addEventListener('keydown', onKey))
 onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearTimeout(revealTimer) })
@@ -226,21 +328,38 @@ function exportAll() {
           <div class="seg" role="group" aria-label="Вид">
             <button :aria-pressed="view === '3d'" @click="view = '3d'">3D-макет</button>
             <button :aria-pressed="view === '2d'" @click="view = '2d'">Два плана</button>
+            <button :aria-pressed="view === 'compare'" @click="view = 'compare'">Чертёж и 3D</button>
           </div>
-          <div v-if="view === '3d'" class="seg" role="group" aria-label="Вариант">
+          <div v-if="view !== '2d'" class="seg" role="group" aria-label="Вариант">
             <button :aria-pressed="variant === 'base'" @click="setVariant('base')">Без ремонта</button>
             <button :aria-pressed="variant === 'remodel'" @click="setVariant('remodel')">С перепланировкой</button>
           </div>
         </div>
       </div>
 
-      <div class="canvas" :class="view">
-        <template v-if="view === '3d'">
-          <Maquette ref="maq" :apt="st.apt" :plans="plans" :variant="variant" :build-key="st.buildKey"
+      <div ref="canvas" class="canvas" :class="view" @wheel="zoom">
+        <template v-if="view !== '2d'">
+          <!-- Единая область жестов и выбора предметов по контуру для обеих половин. -->
+          <div v-if="topBox" class="drawing" @pointerdown.capture="gestureStart" @pointermove="gestureMove"
+               @pointerup="gestureEnd" @pointercancel="gestureEnd" @lostpointercapture="gestureEnd">
+            <PlanSvg :apt="st.apt" :plan="plans[variant]" :variant="variant" :view-box="topBox" :colors="colors"
+                     :highlights="highlights" :selected="sel" :editable="false"
+                     @select="id => { if (pointers.size === 1) tapped = id }" />
+          </div>
+          <Maquette ref="maq" :key="st.id" :apt="st.apt" :plans="plans" :variant="variant" :build-key="st.buildKey"
+                    :top-box="topBox" :colors="colors" :style="topBox ? { clipPath: 'inset(0 0 0 ' + split + '%)' } : undefined"
                     :highlights="highlights" :selected="sel" :full-walls="fullWalls"
                     @place-new="onPlaceNew" @walk-pose="pose = $event"
-                    @move="onMove" @select="id => (sel = id)" @walk="onWalk" @look="onLook"
+                    @move="onMove" @select="selectItem" @walk="onWalk" @look="onLook"
                     @tour-end="hud = null" @person="onPerson" />
+          <template v-if="topBox">
+            <button class="divider" role="slider" aria-label="Доля чертежа" aria-valuemin="0" aria-valuemax="100"
+                    :aria-valuenow="Math.round(split)" :aria-valuetext="`Чертёж ${Math.round(split)}%, 3D ${100 - Math.round(split)}%`"
+                    :style="{ left: split + '%' }" @pointerdown="slide" @pointermove="slide" @keydown="slideKey">
+              <svg viewBox="0 0 40 40" aria-hidden="true"><path d="m16 14-6 6 6 6m8-12 6 6-6 6" /></svg>
+            </button>
+            <button v-if="zoomBox" class="btn btn--small reset" @click="zoomBox = undefined">Весь план</button>
+          </template>
           <div v-if="st.status === 'solving'" class="live chip chip--live"><span class="spin" />{{ st.phase || 'Считаем' }}</div>
           <div v-else-if="missing && !hud" class="errbox">
             <b>{{ variant === 'base' ? 'Без ремонта' : 'С перепланировкой' }} вариант не найден.</b> {{ missing }}
@@ -249,7 +368,7 @@ function exportAll() {
             <b>Не удалось рассчитать {{ st.id }}.</b> {{ st.error }}
           </div>
 
-          <template v-if="!hud">
+          <template v-if="!hud && !topBox">
             <div class="modes">
               <button class="mode" @click="startTour" title="Камера сама проведёт по квартире">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18c3-7 6-10 8-10s5 3 8 10" /><circle cx="12" cy="8" r="2" /></svg>
@@ -276,12 +395,8 @@ function exportAll() {
               </button>
             </div>
             <CommandBar class="cmdbar" :apt="st.apt" @run="runActions" />
-            <p v-if="sel" class="selhint">
-              {{ st.apt.furniture.find(f => f.id === sel)?.name }}: тяните мышью, R — повернуть
-              <button class="btn btn--small btn--light" @click="rotateSelected">Повернуть</button>
-            </p>
           </template>
-          <WalkHud v-else v-bind="hud" :touch="touch"
+          <WalkHud v-else-if="hud" v-bind="hud" :touch="touch"
                    @exit="exitMode" @resume="maq?.lockWalk()" @go="goFromLook"
                    @jump="maq?.jump()" @place="slot => maq?.placeNew(slot)"
                    @grab="maq?.grab()" @rotate="maq?.rotateHeld()" @joy="(x, y) => maq?.setJoystick(x, y)" />
@@ -301,15 +416,20 @@ function exportAll() {
                 <span v-if="st.reports[v] && !st.reports[v]!.valid" class="chip chip--bad">нарушения</span>
               </figcaption>
               <p v-if="!plans[v] && st.current" class="reason">{{ (st.current?.[v] as { reason?: string })?.reason }}</p>
-              <PlanSvg :apt="st.apt" :plan="plans[v]" :variant="v"
+              <PlanSvg :apt="st.apt" :plan="plans[v]" :variant="v" :colors="colors"
                        :highlights="v === variant ? highlights : (st.reports[v]?.violations.flatMap(x => x.items) ?? [])"
-                       :selected="sel" @move="p => onMovePlan(v, p)" @select="id => { sel = id; setVariant(v) }" />
+                       :selected="sel" @move="p => onMovePlan(v, p)" @select="id => { selectItem(id); setVariant(v) }" />
             </figure>
           </div>
           <p class="hint2">Оба плана в одном масштабе. Перетаскивайте мебель, стрелки сдвигают на 10 см, R поворачивает.</p>
         </template>
       </div>
     </main>
+
+    <ItemCard v-if="cardOpen && st && selectedItem && !hud" :key="sel" :item="selectedItem" :position="cardPosition"
+              :color="colors[sel]" :checking="st.checking[variant]" :error="st.checkError[variant]"
+              :violations="st.reports[variant]?.violations ?? []"
+              @color="colors[sel] = $event" @replace="replaceItem" @rotate="rotateSelected" @close="closeCard" />
 
     <Inspector v-if="st" class="insp" :st="st" :variant="variant" :selected="sel"
                @variant="setVariant" @select="id => (sel = id)" />
@@ -350,6 +470,19 @@ function exportAll() {
 .canvas { position: relative; flex: 1; min-height: 0; border-radius: var(--r-l); overflow: hidden;
   background: radial-gradient(120% 90% at 50% 30%, #f5f6f2 0%, var(--paper-2) 100%); }
 .canvas.\32 d { background: var(--board); box-shadow: var(--shadow); overflow: auto; }
+.compare { background: var(--board); box-shadow: var(--shadow); }
+.drawing, .compare .maquette { position: absolute; inset: 0; }
+.drawing { cursor: grab; touch-action: none; user-select: none; overflow: hidden; }
+.drawing:active { cursor: grabbing; }
+.drawing :deep(.item) { cursor: pointer; }
+.compare .maquette { pointer-events: none; background: radial-gradient(ellipse at top, var(--paper), var(--paper-2)); }
+.divider { position: absolute; top: 0; bottom: 0; transform: translateX(-50%); width: 14px;
+  padding: 0; border: 0; background: transparent; cursor: ew-resize; touch-action: none; display: grid; place-content: center; }
+.divider::before { content: ''; position: absolute; inset: 0 6px; background: var(--cobalt); }
+.divider svg { position: relative; width: 42px; border-radius: 50%; background: var(--cobalt); box-shadow: var(--shadow);
+  fill: none; stroke: var(--board); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.divider:focus-visible svg { outline: 2px solid var(--ink); outline-offset: 3px; }
+.reset { position: absolute; right: 14px; bottom: 14px; background: var(--board); box-shadow: var(--shadow); }
 
 .live { position: absolute; top: 14px; left: 14px; font-size: 13px; padding: 6px 12px; }
 .spin { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--cobalt-soft); border-top-color: var(--cobalt); animation: spin .8s linear infinite; }
@@ -369,8 +502,6 @@ function exportAll() {
 .rooms .chip { border: 0; cursor: pointer; background: rgb(251 251 248 / .85); }
 .rooms .chip:hover { background: var(--ink); color: var(--board); }
 .cmdbar { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); width: min(640px, calc(100% - 28px)); }
-.selhint { position: absolute; left: 14px; bottom: 112px; margin: 0; padding: 6px 6px 6px 14px; border-radius: 999px; background: rgb(31 35 38 / .82); color: #fff; font-size: 13px; display: flex; align-items: center; gap: 10px; }
-.btn--light { background: rgb(251 251 248 / .95); border-color: transparent; color: var(--ink); }
 
 .twin { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 14px; min-height: 100%; }
 .twin.stacked { grid-template-columns: 1fr; }
@@ -403,6 +534,7 @@ function exportAll() {
   .mode.small { display: none; }
   .rooms { max-width: calc(100% - 28px); }
   .acts .btn { padding: 0 10px; }
-  .selhint { bottom: 170px; }
+  .tools .seg button { padding-inline: 10px; }
+  .compare .errbox { right: 14px; }
 }
 </style>

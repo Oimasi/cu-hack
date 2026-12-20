@@ -17,6 +17,21 @@ export const CATALOG: CatalogItem[] = [
   { kind: 'piano', name: 'Пианино', size: [150, 70], re: /пианин|фортепиан|рояль/i, emoji: '🎹' },
 ]
 
+export const VARIANTS: { kind: string; sizes: [number, number][] }[] = [
+  { kind: 'single', sizes: [[80, 190], [90, 200], [100, 200]] },
+  { kind: 'bed', sizes: [[140, 200], [160, 200], [180, 200]] },
+  { kind: 'dining', sizes: [[100, 70], [140, 80], [180, 90]] },
+  { kind: 'long', sizes: [[240, 70], [280, 80], [320, 80]] },
+  { kind: 'desk', sizes: [[100, 50], [120, 60], [160, 80]] },
+  { kind: 'wardrobe', sizes: [[100, 60], [150, 60], [200, 60]] },
+  { kind: 'armchair', sizes: [[70, 70], [80, 80], [90, 100]] },
+  { kind: 'sofa', sizes: [[160, 80], [200, 90], [240, 160]] },
+  { kind: 'shelving', sizes: [[60, 30], [90, 40], [120, 40]] },
+  { kind: 'dresser', sizes: [[80, 40], [100, 50], [140, 50]] },
+  { kind: 'nightstand', sizes: [[40, 40], [50, 40], [60, 50]] },
+  { kind: 'piano', sizes: [[130, 60], [150, 70], [160, 80]] },
+]
+
 export function catalogFor(text: string): CatalogItem | undefined {
   return CATALOG.find(c => c.re.test(text))
 }

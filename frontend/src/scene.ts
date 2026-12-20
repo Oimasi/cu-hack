@@ -4,7 +4,7 @@ import { PointerLockControls } from 'three/examples/jsm/controls/PointerLockCont
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js'
 import { CATALOG } from './catalog'
-import { buildFurniture } from './furniture3d'
+import { buildFurniture, kindOf, M } from './furniture3d'
 import {
   bbox, computeRooms, fmtArea, footprint, outlineEdges, pointInPolygon, roomAt, GRID, snap, solidParts, wallsFor,
   type Box, type ShownWall,
@@ -21,6 +21,7 @@ const FULL_H = 2.7
 const CUT_H = 1.25
 const OUTER_T = 0.14
 const INNER_T = 0.1
+const finishes = new Set([M.wood, M.woodLight, M.woodDark, M.foam, M.fabric, M.fabricWarm, M.blanket])
 
 const COLORS = {
   paper: 0xe9ebe6,
@@ -59,6 +60,10 @@ export class MaquetteScene {
   private labels: CSS2DRenderer
   private scene = new THREE.Scene()
   private camera: THREE.PerspectiveCamera
+  private topCamera = new THREE.OrthographicCamera()
+  private topBox?: Box
+  private orbitWallH = CUT_H
+  private itemColors = new Map<string, string>()
   private controls: OrbitControls
   private root = new THREE.Group()
   private shell = new THREE.Group()
@@ -184,7 +189,17 @@ export class MaquetteScene {
   updatePlans(plans: ScenePlans, apt: Apartment) {
     const wallsChanged = JSON.stringify(wallSig(this.plans.remodel)) !== JSON.stringify(wallSig(plans.remodel))
       || JSON.stringify(apt.walls) !== JSON.stringify(this.apt?.walls)
-    const furnChanged = JSON.stringify(apt.furniture) !== JSON.stringify(this.apt?.furniture)
+    let furnChanged = JSON.stringify(apt.furniture) !== JSON.stringify(this.apt?.furniture)
+    // При замене ID сохраняется. Сравниваем с габаритами построенной модели,
+    // поскольку реактивный предмет в предыдущем снимке уже мог измениться.
+    for (const f of apt.furniture) {
+      const it = this.items.get(f.id)
+      if (!it || (it.w === f.size[0] && it.d === f.size[1])) continue
+      this.clearGroup(it.group)
+      it.group.removeFromParent()
+      this.items.delete(f.id)
+      furnChanged = true
+    }
     this.apt = apt
     this.plans = plans
     if (wallsChanged) this.buildShell()
@@ -201,6 +216,60 @@ export class MaquetteScene {
   setWallMode(full: boolean) {
     this.wallH = full ? FULL_H : CUT_H
     if (this.apt) { this.buildShell(); this.applyVariant(false) }
+  }
+
+  setTopView(on: boolean, viewBox?: Box) {
+    if (on && viewBox) {
+      if (!this.topBox) {
+        for (const tw of this.tweens) { tw.update(1); tw.done?.() }
+        this.tweens = []
+        this.orbitWallH = this.wallH
+        this.placing = false
+        this.controls.enabled = false
+        this.labels.domElement.style.display = 'none'
+        if (this.person) this.person.visible = false
+        this.setWallMode(true)
+      }
+      this.topBox = viewBox
+      // SVG xMidYMid meet. Оси SVG X и Y соответствуют мировым X и Z.
+      const { x, y, w, h } = viewBox
+      const aspect = this.camera.aspect
+      const halfW = Math.max(w, h * aspect) / 200
+      const cam = this.topCamera
+      cam.left = -halfW
+      cam.right = halfW
+      cam.top = halfW / aspect
+      cam.bottom = -cam.top
+      cam.position.set(this.wx(x + w / 2), 20, this.wz(-y - h / 2))
+      cam.rotation.x = -Math.PI / 2
+      cam.updateProjectionMatrix()
+      cam.updateMatrixWorld()
+    } else if (this.topBox) {
+      this.topBox = undefined
+      this.controls.enabled = true
+      this.labels.domElement.style.display = ''
+      if (this.person) this.person.visible = true
+      this.setWallMode(this.orbitWallH === FULL_H)
+    }
+  }
+
+  /** Центр модели в CSS-пикселях относительно окна браузера. */
+  screenPos(id: string) {
+    const it = this.items.get(id)
+    if (!it?.group.visible) return null
+    const camera = this.topBox ? this.topCamera : this.camera
+    const center = new THREE.Box3().setFromObject(it.model).getCenter(new THREE.Vector3()).project(camera)
+    if (Math.max(Math.abs(center.x), Math.abs(center.y), Math.abs(center.z)) > 1) return null
+    const r = this.renderer.domElement.getBoundingClientRect()
+    return { x: r.left + (1 + center.x) * r.width / 2, y: r.top + (1 - center.y) * r.height / 2 }
+  }
+
+  setItemColor(id: string, hex: string) {
+    if (!/^#[\da-f]{6}$/i.test(hex)) return
+    this.itemColors.set(id, hex)
+    for (const m of this.items.get(id)?.materials ?? []) {
+      if (m.userData.finish) m.color.set(hex)
+    }
   }
 
   setHighlights(ids: string[], selected: string) {
@@ -556,11 +625,15 @@ export class MaquetteScene {
     for (const f of apt.furniture) {
       if (this.items.has(f.id)) continue
       const model = buildFurniture(f.name, f.size)
+      const kind = kindOf(f.name)
       const materials: THREE.MeshStandardMaterial[] = []
       model.traverse(o => {
         const mesh = o as THREE.Mesh
         if (mesh.isMesh) {
           const m = (mesh.material as THREE.MeshStandardMaterial).clone()
+          m.userData.finish = finishes.has(mesh.material as THREE.MeshStandardMaterial)
+            || (kind === 'piano' && mesh.material === M.ink)
+            || ((kind === 'armchair' || kind === 'sofa') && mesh.material === M.linen)
           mesh.material = m
           materials.push(m)
           mesh.userData.itemId = f.id
@@ -584,6 +657,8 @@ export class MaquetteScene {
         id: f.id, group, model: inner, decal, materials, w: f.size[0], d: f.size[1],
         pose: { x: 0, z: 0, rot: 0, visible: 0 },
       })
+      const color = this.itemColors.get(f.id)
+      if (color) this.setItemColor(f.id, color)
     }
   }
 
@@ -600,7 +675,7 @@ export class MaquetteScene {
     const v = this.variant
     const plan = v === 'remodel' ? this.plans.remodel : this.plans.base
     const now = performance.now()
-    const dur = animate && !this.reduced ? 1100 : 0
+    const dur = animate && !this.reduced && !this.topBox ? 1100 : 0
 
     this.walls.forEach((w, i) => {
       const from = w.group.scale.y, to = Math.max(0.0001, w.height[v])
@@ -737,7 +812,7 @@ export class MaquetteScene {
     }
     if (this.walk) this.walkTick(t)
     else if (this.look) this.applyLook()
-    this.fadeOccluders()
+    if (!this.topBox) this.fadeOccluders()
     // подсветка нарушений и выбора
     const pulse = 0.5 + 0.5 * Math.sin(t / 180)
     for (const it of this.items.values()) {
@@ -751,17 +826,19 @@ export class MaquetteScene {
         m.emissiveIntensity = bad ? 0.25 + 0.35 * pulse : sel ? 0.18 : 0
       }
     }
-    if (!this.walk && !this.look && !this.touring) this.controls.update()
-    this.renderer.render(this.scene, this.camera)
-    this.labels.render(this.scene, this.camera)
+    if (!this.topBox && !this.walk && !this.look && !this.touring) this.controls.update()
+    this.renderer.render(this.scene, this.topBox ? this.topCamera : this.camera)
+    if (!this.topBox) this.labels.render(this.scene, this.camera)
   }
 
   private resize() {
-    const w = this.host.clientWidth || 1, h = this.host.clientHeight || 1
+    const rect = this.host.getBoundingClientRect()
+    const w = rect.width || 1, h = rect.height || 1
     this.renderer.setSize(w, h)
     this.labels.setSize(w, h)
     this.camera.aspect = w / h
     this.camera.updateProjectionMatrix()
+    if (this.topBox) this.setTopView(true, this.topBox)
   }
 
 
